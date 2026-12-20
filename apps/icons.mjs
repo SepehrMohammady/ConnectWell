@@ -104,6 +104,12 @@ function writePng(file, img) {
     console.log('  ' + path.relative(ROOT, file).replace(/\\/g, '/') + `  ${width}x${height}`);
 }
 
+function writeText(file, text) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+    console.log('  ' + path.relative(ROOT, file).replace(/\\/g, '/'));
+}
+
 /* ---------------- image operations ----------------
    Pixels are straight (not premultiplied) RGBA floats in 0..1. */
 
@@ -236,16 +242,93 @@ function centred(mark, size, markWidth, background = null) {
 
 const DARK = '#44464e';      // the mark as drawn on light surfaces
 const LIGHT = '#e8ebf0';     // the mark on dark surfaces (the splash, dark taskbars)
+const INK = '#ecedee';       // the mark on the Android icon's dark wash
 const RED = '#e5484d';
+
+// The Android icon's background, the dark wash: the app's dark background with
+// three glows over it, bottom layer first. Each glow is its full colour at the
+// centre and fades in a straight line to nothing at its radius. The numbers
+// are in the adaptive icon's 108 x 108 units, of which launchers show the
+// middle 72 (units 18 to 90).
+const WASH = {
+    base: '#101214',
+    glows: [
+        { color: '#363130', cx: 26.64, cy: 90, r: 36.288 },
+        { color: '#3e3a4a', cx: 90, cy: 43.2, r: 36.288 },
+        { color: '#4c4441', cx: 18, cy: 18, r: 44.064 },
+    ],
+};
+
+// Units `from` to `to` of the wash, as a `size` px square.
+function wash(size, from = 0, to = 108) {
+    const out = blank(size, size);
+    const base = hex(WASH.base);
+    const glows = WASH.glows.map((g) => ({ ...g, rgb: hex(g.color) }));
+    const step = (to - from) / size;
+    for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+            const u = from + (x + 0.5) * step, v = from + (y + 0.5) * step;
+            const c = [...base];
+            for (const g of glows) {
+                const a = Math.max(0, 1 - Math.hypot(u - g.cx, v - g.cy) / g.r);
+                for (let k = 0; k < 3; k++) c[k] += (g.rgb[k] - c[k]) * a;
+            }
+            out.data.set([c[0], c[1], c[2], 1], (y * size + x) * 4);
+        }
+    }
+    return out;
+}
+
+// The same wash as a vector drawable, for the adaptive icon's background layer.
+function washVector() {
+    const argb = (color, alpha) => '#' + (alpha + color.slice(1)).toUpperCase();
+    const glow = (g) => `    <path android:pathData="M0,0h108v108h-108z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="${g.cx}"
+                android:centerY="${g.cy}"
+                android:gradientRadius="${g.r}">
+                <item android:offset="0" android:color="${argb(g.color, 'FF')}" />
+                <item android:offset="1" android:color="${argb(g.color, '00')}" />
+            </gradient>
+        </aapt:attr>
+    </path>`;
+    return `<?xml version="1.0" encoding="utf-8"?>
+<!-- The dark wash behind the mark on the app icon: the app's dark background
+     with three glows. 108 x 108 units, of which launchers show the middle 72.
+     Written by apps/icons.mjs, which draws the same wash for the Android 7 icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:pathData="M0,0h108v108h-108z" android:fillColor="${argb(WASH.base, '')}" />
+${WASH.glows.map(glow).join('\n')}
+</vector>
+`;
+}
 
 const source = readPng(at('logo', 'adaptive-icon.png'));
 const mark = crop(source, bounds(source));
 const dark = tint(mark, DARK);
 const light = tint(mark, LIGHT);
+const onWash = tint(mark, INK);
 const white = tint(mark, '#ffffff');
 
-// The everyday app icon: the dark mark on a white rounded tile.
+// The Windows app's icon: the dark mark on a white rounded tile.
 const tile = (size) => centred(dark, size, size * 0.62, roundedSquare(size, size * 0.2, '#ffffff'));
+
+// The Android icon as one finished picture, for launchers that predate adaptive
+// icons (Android 7): the part of the wash a launcher shows, with the mark at
+// the size it has there, in the rounded square this icon has always been.
+function finished(size) {
+    const picture = wash(size, 18, 90);
+    const corners = roundedSquare(size, size * 0.2, '#000000');
+    for (let i = 3; i < picture.data.length; i += 4) picture.data[i] = corners.data[i];
+    return centred(onWash, size, size * 52 / 72, picture);
+}
 
 console.log('web');
 // Status-bar icon for notifications shown by the browser: only the alpha
@@ -258,14 +341,20 @@ const DENSITIES = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
 for (const [name, scale] of Object.entries(DENSITIES)) {
     // 24dp status-bar icon, white on transparent as Android requires.
     writePng(path.join(RES, `drawable-${name}`, 'ic_notification.png'), centred(white, 24 * scale, 22 * scale));
-    // Launchers that predate adaptive icons (Android 7) get the finished tile.
-    writePng(path.join(RES, `mipmap-${name}`, 'ic_launcher.png'), tile(48 * scale));
-    // Adaptive icon foreground, 108dp. The mark stays inside the 66dp circle
-    // that every launcher mask leaves visible.
-    writePng(path.join(RES, `mipmap-${name}`, 'ic_launcher_foreground.png'), centred(dark, 108 * scale, 52 * scale));
+    // Launchers that predate adaptive icons (Android 7) get the finished icon.
+    writePng(path.join(RES, `mipmap-${name}`, 'ic_launcher.png'), finished(48 * scale));
+    // Adaptive icon foreground, 108dp: the light mark, drawn over the wash.
+    // The mark stays inside the 66dp circle that every launcher mask leaves
+    // visible.
+    writePng(path.join(RES, `mipmap-${name}`, 'ic_launcher_foreground.png'), centred(onWash, 108 * scale, 52 * scale));
+    // Themed icons (Android 13+) are tinted from this layer. It is the dark
+    // mark that used to be the foreground, so they look as they always have.
+    writePng(path.join(RES, `mipmap-${name}`, 'ic_launcher_monochrome.png'), centred(dark, 108 * scale, 52 * scale));
     // Shown while the web app loads, on the dark background colour.
     writePng(path.join(RES, `drawable-${name}`, 'splash.png'), centred(light, 128 * scale, 100 * scale));
 }
+// Adaptive icon background: the wash, as a vector.
+writeText(path.join(RES, 'drawable', 'ic_launcher_wash.xml'), washVector());
 
 console.log('desktop');
 const DESK = at('apps', 'desktop');

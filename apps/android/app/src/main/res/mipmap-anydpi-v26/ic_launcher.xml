@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Generated artwork lives in mipmap-*/ (apps/icons.mjs). The monochrome layer
-     is the same mark: Android 13+ only reads its shape, to tint themed icons. -->
+<!-- The artwork comes from apps/icons.mjs: the light mark over the dark wash.
+     The monochrome layer, which Android 13+ tints for themed icons, is the dark
+     mark in a file of its own, so themed icons look as they always have. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@color/ic_launcher_background" />
+    <background android:drawable="@drawable/ic_launcher_wash" />
     <foreground android:drawable="@mipmap/ic_launcher_foreground" />
-    <monochrome android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
 </adaptive-icon>
