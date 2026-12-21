@@ -91,6 +91,13 @@ app.use(B, express.static(path.join(__dirname, 'public'), {
         } else {
             res.set('Cache-Control', 'public, max-age=86400');
         }
+        // An SVG is a document with a policy of its own. favicon.svg needs its
+        // inline style (the dark-mode colour) and its embedded picture, and
+        // nothing else. Under the app's policy a browser that applies it to
+        // the icon would drop the style.
+        if (filePath.endsWith('.svg')) {
+            res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+        }
     },
 }));
 app.use(B, (req, res) => res.status(404).type('text').send('Not found'));

@@ -97,11 +97,13 @@ function writePng(file, img) {
     ihdr.writeUInt32BE(width, 0);
     ihdr.writeUInt32BE(height, 4);
     ihdr[8] = 8; ihdr[9] = 6;               // 8-bit RGBA, no interlace
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, Buffer.concat([
+    const png = Buffer.concat([
         SIGNATURE, chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0)),
-    ]));
+    ]);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, png);
     console.log('  ' + path.relative(ROOT, file).replace(/\\/g, '/') + `  ${width}x${height}`);
+    return png;
 }
 
 function writeText(file, text) {
@@ -330,10 +332,27 @@ function finished(size) {
     return centred(onWash, size, size * 52 / 72, picture);
 }
 
+// The browser tab's icon wraps the dark mark's PNG in an SVG that recolours it
+// light when the browser is in dark mode.
+function faviconSvg(png, size) {
+    const [r, g, b] = hex(LIGHT).map((v) => Number(v.toFixed(4)));
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">
+<style>@media (prefers-color-scheme: dark) { image { filter: url(#light); } }</style>
+<defs><filter id="light" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 ${r}  0 0 0 0 ${g}  0 0 0 0 ${b}  0 0 0 1 0"/></filter></defs>
+<image width="${size}" height="${size}" href="data:image/png;base64,${png.toString('base64')}"/>
+</svg>
+`;
+}
+
 console.log('web');
 // Status-bar icon for notifications shown by the browser: only the alpha
 // channel is used, so it is the mark in white.
 writePng(at('public', 'badge-96.png'), centred(white, 96, 84));
+// The browser tab's icon, as on the project's website: the mark alone, full
+// width, dark in a light browser and light in a dark one. favicon.png is the
+// dark mark for browsers that take no SVG icons.
+const favicon = writePng(at('public', 'favicon.png'), centred(dark, 256, 256));
+writeText(at('public', 'favicon.svg'), faviconSvg(favicon, 256));
 
 console.log('android');
 const RES = at('apps', 'android', 'app', 'src', 'main', 'res');
