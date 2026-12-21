@@ -1,6 +1,6 @@
 {
   "name": "connectwell",
-  "version": "0.26.2",
+  "version": "0.26.3",
   "private": true,
   "description": "Self-hosted private messenger with file sharing and voice and video calls: one Node process, SQLite, no build step",
   "keywords": [
