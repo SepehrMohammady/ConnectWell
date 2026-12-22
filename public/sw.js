@@ -35,7 +35,7 @@ self.addEventListener('fetch', (event) => {
    puts up its own generic notice instead. */
 
 const SCOPE = self.registration.scope;
-const ICON = new URL('icon-192.png', SCOPE).href;
+const ICON = new URL('icon-wash-192.png', SCOPE).href;
 const BADGE = new URL('badge-96.png', SCOPE).href;
 const UA = self.navigator.userAgent;
 const MOBILE = /Android|iPhone|iPad|iPod/i.test(UA);

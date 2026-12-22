@@ -183,7 +183,7 @@ async function showHere(title, body, { tag, sticky = false, labels = null, data 
     if (reg) {
         await reg.showNotification(title, {
             body, tag, requireInteraction: sticky,
-            icon: 'icon-192.png', badge: 'badge-96.png', data,
+            icon: 'icon-wash-192.png', badge: 'badge-96.png', data,
             actions: labels
                 ? [{ action: 'answer', title: labels.answer }, { action: 'decline', title: labels.decline }]
                 : [],
@@ -191,7 +191,7 @@ async function showHere(title, body, { tag, sticky = false, labels = null, data 
         return;
     }
     try {
-        const n = new Notification(title, { body, tag, icon: 'icon-192.png', requireInteraction: sticky });
+        const n = new Notification(title, { body, tag, icon: 'icon-wash-192.png', requireInteraction: sticky });
         n.onclick = () => {
             try { window.focus(); } catch { /* some platforms refuse */ }
             handleIntent(intentFromData(data));

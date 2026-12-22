@@ -319,16 +319,19 @@ const light = tint(mark, LIGHT);
 const onWash = tint(mark, INK);
 const white = tint(mark, '#ffffff');
 
-// The Windows app's icon: the dark mark on a white rounded tile.
-const tile = (size) => centred(dark, size, size * 0.62, roundedSquare(size, size * 0.2, '#ffffff'));
-
-// The Android icon as one finished picture, for launchers that predate adaptive
-// icons (Android 7): the part of the wash a launcher shows, with the mark at
-// the size it has there, in the rounded square this icon has always been.
-function finished(size) {
+// The app icon as one finished picture: the part of the wash an Android
+// launcher shows, with the mark at the size it has there. It is the same icon
+// on every platform. As a tile with rounded corners it goes where an icon is
+// shown as it is: Windows, browsers, notifications and Android 7 launchers. As
+// a full square it goes where the system cuts the shape itself: the iPhone's
+// Home Screen, and Android for a web app installed from the browser. Such a
+// mask keeps at least the middle 80% circle, and the mark stays inside it.
+function finished(size, { square = false } = {}) {
     const picture = wash(size, 18, 90);
-    const corners = roundedSquare(size, size * 0.2, '#000000');
-    for (let i = 3; i < picture.data.length; i += 4) picture.data[i] = corners.data[i];
+    if (!square) {
+        const corners = roundedSquare(size, size * 0.2, '#000000');
+        for (let i = 3; i < picture.data.length; i += 4) picture.data[i] = corners.data[i];
+    }
     return centred(onWash, size, size * 52 / 72, picture);
 }
 
@@ -353,6 +356,17 @@ writePng(at('public', 'badge-96.png'), centred(white, 96, 84));
 // dark mark for browsers that take no SVG icons.
 const favicon = writePng(at('public', 'favicon.png'), centred(dark, 256, 256));
 writeText(at('public', 'favicon.svg'), faviconSvg(favicon, 256));
+// The app icon, for installing the web app and for its notifications. The
+// server lets browsers keep images for a day under their name, so a new
+// picture needs a new file name.
+const icon512 = finished(512);
+writePng(at('public', 'icon-wash-192.png'), finished(192));
+writePng(at('public', 'icon-wash-512.png'), icon512);
+// Full squares: the manifest's maskable icon, and the iPhone's Home Screen.
+writePng(at('public', 'icon-wash-maskable-512.png'), finished(512, { square: true }));
+writePng(at('public', 'icon-wash-180.png'), finished(180, { square: true }));
+// The README shows the same icon.
+writePng(at('.github', 'readme', 'icon.png'), icon512);
 
 console.log('android');
 const RES = at('apps', 'android', 'app', 'src', 'main', 'res');
@@ -377,8 +391,9 @@ writeText(path.join(RES, 'drawable', 'ic_launcher_wash.xml'), washVector());
 
 console.log('desktop');
 const DESK = at('apps', 'desktop');
-writePng(path.join(DESK, 'build', 'icon.png'), tile(512));           // installer and .exe
-writePng(path.join(DESK, 'assets', 'app.png'), tile(256));           // window and notifications
+// The app icon, as on Android and the web.
+writePng(path.join(DESK, 'build', 'icon.png'), finished(512));       // installer and .exe
+writePng(path.join(DESK, 'assets', 'app.png'), finished(256));       // window, notifications, the app's own pages
 // Tray: Windows draws it on the taskbar, which may be dark or light, so there
 // is one of each — plus a variant with a dot for unread messages.
 for (const [name, ink] of [['light', light], ['dark', dark]]) {

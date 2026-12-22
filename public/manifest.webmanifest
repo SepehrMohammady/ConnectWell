@@ -10,7 +10,8 @@
     "theme_color": "#0e1013",
     "launch_handler": { "client_mode": ["focus-existing", "auto"] },
     "icons": [
-        { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-        { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+        { "src": "icon-wash-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+        { "src": "icon-wash-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+        { "src": "icon-wash-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
     ]
 }
