@@ -54,6 +54,8 @@ const BASELINE_REF = (() => {
 // to trace to. Adding a key here is a deliberate act — it is the only way to
 // bypass the check, so keep the reason honest.
 const NEW_SINCE_BASELINE = {
+    'push.mark_read': 'notifications with faces, photos, Reply and Mark as read (0.27.0)',
+    'push.reply_hint': 'notifications with faces, photos, Reply and Mark as read (0.27.0)',
     'app.install.title': 'install by device: the Windows or Android app, else the web app (0.26.0)',
     'app.install.windowsTitle': 'install by device: the Windows or Android app, else the web app (0.26.0)',
     'app.install.androidTitle': 'install by device: the Windows or Android app, else the web app (0.26.0)',

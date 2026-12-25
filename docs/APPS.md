@@ -38,6 +38,26 @@ Firefox, Apple's for Safari) see only that *something* was sent, when, and how
 big, never what it says. Nothing has to be signed up for: your server generates
 its own key pair on first start (`data/push-vapid.json`).
 
+### What a notification shows
+
+A notification about a person shows their face: their photo, or else their
+initials on the colour the app gives them, with a group's photo in the corner.
+A photo sent with a message appears inside the notification (Chrome and Edge on
+Android, Windows, Linux and ChromeOS; Firefox shows the words). The device
+fetches these pictures from your server when it shows the notification, so they
+never pass through a push service. Photos over 10 MB or larger than
+4096 × 4096 pixels are left out, and Safari shows its own icon and no photos.
+
+A message's notification has two buttons:
+
+- **Mark as read** marks the conversation read up to that message without
+  opening anything. The sender sees it as read, as when you read it in the app.
+- **Reply** opens the conversation ready to type. In the Windows app the
+  notification has a reply box instead, and the reply goes from there.
+
+Reading a conversation on one device withdraws its notification from the others
+that have ConnectWell open.
+
 ### Where they come from on each platform
 
 - **Android app:** background push, delivered by Chrome on the phone and
@@ -227,7 +247,9 @@ background push without either you or your users signing up for anything.
   only arrive when you open the app, allow it, and Chrome, to run in the
   background: *Settings → Apps → [the app] → Battery → Unrestricted*.
 - Tapping a notification opens the conversation. On a call: **Accept** opens the
-  app straight into the call, **Decline** answers without opening anything.
+  app straight into the call, **Decline** answers without opening anything. On a
+  message: **Reply** opens it ready to type, **Mark as read** answers without
+  opening anything.
 
 ## On Windows
 
@@ -236,6 +258,9 @@ background push without either you or your users signing up for anything.
 - It starts with Windows (minimised to the tray). Turn that off from the tray
   menu.
 - The taskbar button shows how many messages are unread.
+- A message's notification has a reply box and **Mark as read**. A reply that
+  cannot be sent comes back as a notification with your words in it, and waits
+  in the conversation's message box.
 - *Focus assist* / *Do not disturb* hides notifications like any other app's.
 
 ## Updating
@@ -264,7 +289,7 @@ apps/build.mjs          builds both apps for one instance folder
 apps/icons.mjs          derives every icon from logo/adaptive-icon.png
 apps/android/           Gradle project: the Trusted Web Activity
   app/src/main/java/…   DelegationService (ringing calls), Channels, Application
-apps/desktop/           Electron: main.js (tray, notifications), preload.js (the bridge)
+apps/desktop/           Electron: main.js (tray, notifications), toasts.js (how they look), preload.js (the bridge)
 ```
 
 The web app tells which platform it is on by itself (`public/js/notify.js`); the

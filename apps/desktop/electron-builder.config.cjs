@@ -14,7 +14,7 @@ module.exports = {
     productName: name,
     executableName: 'ConnectWell',
     directories: { output: env.CW_OUT_DIR || 'dist', buildResources: 'build' },
-    files: ['main.js', 'preload.js', 'strings.js', 'pages/**', 'assets/**', 'app-config.json', 'package.json'],
+    files: ['main.js', 'preload.js', 'strings.js', 'toasts.js', 'pages/**', 'assets/**', 'app-config.json', 'package.json'],
     // Windows reads toast images from disk, and cannot see into app.asar.
     asarUnpack: ['assets/**'],
     extraMetadata: env.CW_VERSION ? { version: env.CW_VERSION } : undefined,

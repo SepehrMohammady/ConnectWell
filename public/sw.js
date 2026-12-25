@@ -45,6 +45,45 @@ const WEBKIT = /AppleWebKit/i.test(UA) && !/Chrome|Chromium|Android/i.test(UA);
 
 const asset = (path) => (path ? new URL(path, SCOPE).href : ICON);
 
+/* A notification about a person shows their face, drawn here from their photo or
+   their initials, and a message's photo is shown inside it (js/notice-art.js).
+   Safari shows its own icon whatever a notification asks for, so nothing is
+   drawn there; where drawing fails, the photo goes as it is, or the app icon. */
+
+try { importScripts('js/notice-art.js'); } catch { /* plain notifications */ }
+const ART = !WEBKIT && self.cwNoticeArt ? self.cwNoticeArt : null;
+
+const deadline = (promise, ms) => Promise.race([
+    Promise.resolve(promise).catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+]);
+
+async function faceFor(p, waitMs) {
+    if (ART && p.from && typeof p.from === 'object') {
+        const who = { name: String(p.from.name || ''), photo: p.from.photo ? asset(p.from.photo) : null };
+        const badge = p.group ? asset(p.group) : null;
+        const drawn = await deadline(ART.face(who, { badge, waitMs }), waitMs + 1500);
+        if (drawn) return drawn;
+    }
+    return asset(p.icon);
+}
+
+async function pictureFor(p) {
+    if (!ART || !p.picture) return null;
+    return deadline(ART.picture(asset(p.picture), { waitMs: 8000 }), 9500);
+}
+
+// One conversation's pushes are shown one after another, in the order they came,
+// so a line is never lost to a push still drawing its pictures.
+const turns = new Map();
+function inTurn(key, job) {
+    const run = (turns.get(key) || Promise.resolve()).then(job);
+    const tail = run.catch(() => { });
+    turns.set(key, tail);
+    tail.then(() => { if (turns.get(key) === tail) turns.delete(key); });
+    return run;
+}
+
 async function appWindows() {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     return all.filter((c) => c.url.startsWith(SCOPE));
@@ -77,8 +116,13 @@ function onPush(p) {
     }
 }
 
-async function onMessage(p) {
+function onMessage(p) {
+    return inTurn('cw-conv-' + p.conv, () => showMessage(p));
+}
+
+async function showMessage(p) {
     if (await appInFront()) return;
+    const [icon, image] = await Promise.all([faceFor(p, 4000), pictureFor(p)]);
     // A burst in one conversation becomes one notification listing the latest
     // lines, not a stack of them. Sorted by id because pushes can overtake.
     const tag = 'cw-conv-' + p.conv;
@@ -87,11 +131,17 @@ async function onMessage(p) {
     lines.push({ id: p.msg, text: String(p.line || '') });
     lines.sort((a, b) => a.id - b.id);
     const kept = lines.slice(-6);
+    const newest = kept[kept.length - 1].id;
+    // A push that overtook this one already shows the newer face and photo.
+    const look = !prev || newest === p.msg ? { icon, image } : { icon: prev.icon || icon, image: prev.image || null };
     return self.registration.showNotification(p.title || 'ConnectWell', {
         tag, renotify: true,
         body: kept.map((l) => l.text).join('\n'),
-        icon: asset(p.icon), badge: BADGE, timestamp: p.ts,
-        data: { kind: 'msg', conv: p.conv, msg: p.msg, lines: kept },
+        icon: look.icon, image: look.image || undefined, badge: BADGE, timestamp: p.ts,
+        actions: p.actions && p.actions.reply && p.actions.read
+            ? [{ action: 'reply', title: p.actions.reply }, { action: 'read', title: p.actions.read }]
+            : [],
+        data: { kind: 'msg', conv: p.conv, msg: newest, lines: kept },
     });
 }
 
@@ -103,9 +153,11 @@ async function onRing(p) {
     const actions = p.actions
         ? [{ action: 'answer', title: p.actions.answer }, { action: 'decline', title: p.actions.decline }]
         : [];
+    // A ringing phone does not wait long for a photo.
+    const icon = await faceFor(p, 1200);
     return self.registration.showNotification(p.title || 'ConnectWell', {
         tag: 'cw-ring-' + p.conv, renotify: true, requireInteraction: true,
-        body: p.body || '', icon: asset(p.icon), badge: BADGE, timestamp: p.ts,
+        body: p.body || '', icon, badge: BADGE, timestamp: p.ts,
         // Phones without a dedicated ringtone channel at least vibrate like a call.
         vibrate: [700, 300, 700, 300, 700, 300, 700, 300, 700],
         actions,
@@ -124,10 +176,10 @@ async function onRingEnd(p) {
     return showCallOutcome(p, p.body);
 }
 
-function showCallOutcome(p, body) {
+async function showCallOutcome(p, body) {
     return self.registration.showNotification(p.title || 'ConnectWell', {
         tag: 'cw-call-' + p.conv, silent: true,
-        body: body || '', icon: asset(p.icon), badge: BADGE, timestamp: p.ts,
+        body: body || '', icon: await faceFor(p, 3000), badge: BADGE, timestamp: p.ts,
         data: { kind: 'call', conv: p.conv },
     });
 }
@@ -139,7 +191,7 @@ async function onOther(p) {
             : p.kind === 'conv' ? 'cw-group-' + p.conv
                 : 'cw-' + String(p.kind || 'note').replace(/[^a-z]/g, '');
     return self.registration.showNotification(p.title || 'ConnectWell', {
-        tag, body: p.body || '', icon: asset(p.icon), badge: BADGE, timestamp: p.ts,
+        tag, body: p.body || '', icon: await faceFor(p, 4000), badge: BADGE, timestamp: p.ts,
         data: { kind: p.kind, conv: p.conv, msg: p.msg },
     });
 }
@@ -148,22 +200,40 @@ async function onOther(p) {
 
 self.addEventListener('notificationclick', (event) => {
     const n = event.notification;
-    const d = n.data || {};
     n.close();
-    if (d.kind === 'ring' && event.action === 'decline') {
-        event.waitUntil(declineCall(d));
-        return;
-    }
+    event.waitUntil(onTap(n.data || {}, event.action));
+});
+
+// What a tap, or one of a notification's buttons, does.
+function onTap(d, action) {
+    if (d.kind === 'ring' && action === 'decline') return declineCall(d);
+    if (d.kind === 'msg' && action === 'read') return markRead(d);
     const intent = {};
     if (d.conv) intent.conv = d.conv;
     if (d.kind === 'react' || d.kind === 'delreq') intent.msg = d.msg;
     if (d.kind === 'ring') {
         intent.call = d.call;
-        if (event.action === 'answer') intent.answer = '1';
+        if (action === 'answer') intent.answer = '1';
     }
+    // Reply opens the conversation ready to type.
+    if (d.kind === 'msg' && action === 'reply') intent.reply = '1';
     if (d.kind === 'admin') intent.admin = '1';
-    event.waitUntil(openApp(intent));
-});
+    return openApp(intent);
+}
+
+// Mark as read needs no window either. The server moves the read position up to
+// the newest message the notification listed, and tells the sender and every
+// open window, as reading in the app does.
+async function markRead(d) {
+    if (!d.conv || !d.msg) return;
+    try {
+        await fetch(new URL('api/conversations/' + encodeURIComponent(d.conv) + '/read', SCOPE), {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'ConnectWell', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ messageId: d.msg }),
+        });
+    } catch { /* offline: it stays unread, which is still the truth */ }
+}
 
 // An open window is focused and told where to go, which keeps a running call
 // and everything already loaded. Only with no window is a new one opened, at a

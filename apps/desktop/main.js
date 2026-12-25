@@ -6,8 +6,9 @@
 // a new feature. What this shell adds is what a browser tab cannot do:
 //   - it keeps running in the tray when its window is closed, and starts with
 //     Windows, so calls and messages still reach the computer;
-//   - it turns the app's notifications into native Windows ones, including a
-//     persistent, ringing toast with Accept and Decline for calls;
+//   - it turns the app's notifications into native Windows ones, with the
+//     sender's face, a photo they sent, and a reply box with Mark as read on
+//     messages, and a persistent, ringing toast with Accept and Decline for calls;
 //   - the taskbar button and the tray icon show unread messages.
 //
 // Security: the page runs sandboxed, with context isolation and no Node access.
@@ -23,6 +24,7 @@ const {
 const fs = require('node:fs');
 const path = require('node:path');
 const { pick, tr } = require('./strings');
+const toasts = require('./toasts');
 
 /* ---------------- configuration ----------------
    app-config.json is written by apps/build.mjs into a build made for one server
@@ -111,7 +113,9 @@ function start() {
     guardPermissions();
     createTray();
     createWindow();
-    Notification.handleActivation?.((details) => onActivation(details && details.arguments));
+    Notification.handleActivation?.((details) => onActivation(details || {}));
+    toasts.prunePictures(picturesDir(), PICTURE_MAX_AGE_MS);
+    setInterval(() => toasts.prunePictures(picturesDir(), PICTURE_MAX_AGE_MS), 6 * 3600_000).unref?.();
 
     // Starting with Windows is what makes "calls still reach you" true after a
     // restart, so a packaged install opts in once; the tray menu turns it off.
@@ -179,6 +183,12 @@ function createWindow() {
     win.on('focus', () => win.flashFrame(false));
 
     const wc = win.webContents;
+    // A new page has to say again that it takes actions (see act()).
+    wc.on('did-start-navigation', (details, url, isInPlace, isMainFrame) => {
+        const mainFrame = details?.isMainFrame ?? isMainFrame;
+        const sameDocument = details?.isSameDocument ?? isInPlace;
+        if (mainFrame && !sameDocument) actionsReady = false;
+    });
     wc.on('will-navigate', (e, target) => {
         if (inScope(target)) return;
         e.preventDefault();
@@ -325,11 +335,18 @@ function setUnread(count, badgeDataUrl) {
 
 /* ---------------- notifications ----------------
    The page decides WHAT to say and in which language (it only asks while the
-   person is not actively looking at it); this decides how Windows shows it.
-   One live notification per tag, so a conversation's burst replaces itself and
-   a call's toast can be withdrawn when the ringing stops. */
+   person is not actively looking at it), and draws the face and shrinks the
+   photo; this decides how Windows shows them (the XML is in toasts.js). One
+   live notification per tag, so a conversation's burst replaces itself, listing
+   its newest lines, and a call's toast can be withdrawn when the ringing stops. */
 
-const live = new Map();    // tag -> Notification
+const live = new Map();      // tag -> Notification
+const threads = new Map();   // a conversation's tag -> the lines its toast lists
+
+const picturesDir = () => path.join(app.getPath('userData'), 'notice-pictures');
+const PICTURE_MAX_AGE_MS = 3 * 86400_000;
+const FACE_MAX_BYTES = 512 * 1024;
+const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
 
 function toast({ title, body }) {
     if (!Notification.isSupported()) return null;
@@ -339,55 +356,57 @@ function toast({ title, body }) {
     return n;
 }
 
-function closeTag(tag) {
+// `keepLines` when the toast is only being replaced by a newer one.
+function closeTag(tag, { keepLines = false } = {}) {
+    if (!keepLines) threads.delete(tag);
     const n = live.get(tag);
     if (!n) return;
     live.delete(tag);
     try { n.close(); } catch { /* already gone */ }
 }
 
-const esc = (s) => String(s).replace(/[<>&"']/g, (c) => (
-    { '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
-
-// An incoming call: the toast stays up and loops the Windows call sound until
-// it is answered, declined, or withdrawn when the call ends. The buttons carry
-// their meaning in the activation arguments, handled in onActivation().
-function ringToastXml(n) {
-    const args = (verb) => esc(`cw:${verb}:${n.conv}:${n.call}`);
-    // A URL, so a space in the install path (a user name, say) must be encoded.
-    const logo = esc('file:///' + encodeURI(diskAsset('app.png').replace(/\\/g, '/')));
-    return `<toast scenario="incomingCall" launch="${args('open')}" activationType="foreground">
-  <visual>
-    <binding template="ToastGeneric">
-      <text>${esc(n.title)}</text>
-      <text>${esc(n.body)}</text>
-      <image placement="appLogoOverride" hint-crop="circle" src="${logo}"/>
-    </binding>
-  </visual>
-  <audio src="ms-winsoundevent:Notification.Looping.Call" loop="true"/>
-  <actions>
-    <action content="${esc(n.answer)}" arguments="${args('answer')}" activationType="foreground"/>
-    <action content="${esc(n.decline)}" arguments="${args('decline')}" activationType="foreground"/>
-  </actions>
-</toast>`;
-}
-
 function notify(n) {
     if (!Notification.isSupported()) return;
-    closeTag(n.tag);
+    const ring = n.kind === 'ring' && n.call && n.conv;
+    let body = n.body;
+    if (n.kind === 'msg' && n.conv) {
+        const lines = toasts.addLine(threads.get(n.tag), n.last || 0, n.body);
+        threads.set(n.tag, lines);
+        body = lines.map((l) => l.text).join('\n');
+    }
+    closeTag(n.tag, { keepLines: true });
+    const shown = { ...n, body };
+    const face = n.face ? toasts.savePicture(picturesDir(), n.face, FACE_MAX_BYTES) : null;
+    const picture = n.picture ? toasts.savePicture(picturesDir(), n.picture, PHOTO_MAX_BYTES) : null;
+    const note = new Notification({
+        toastXml: ring
+            ? toasts.ringXml(shown, face || diskAsset('app.png'))
+            : toasts.noticeXml(shown, { face, picture, appIcon: diskAsset('app.png') }),
+    });
+    // Clicks and buttons arrive through onActivation, with their arguments.
+    note.on('close', () => { if (live.get(n.tag) === note) live.delete(n.tag); });
+    // Refused by Windows (a picture it could not read, say): the words still get
+    // through, the plain way.
+    note.on('failed', () => {
+        if (live.get(n.tag) === note) live.delete(n.tag);
+        plain(shown);
+    });
+    live.set(n.tag, note);
+    note.show();
+    if (ring && win && !win.isFocused()) win.flashFrame(true);
+}
+
+// The fallback: the words with the app's icon, as before faces and photos. A
+// call keeps its ringing toast, with the app's icon where the face would be.
+function plain(n) {
     const ring = n.kind === 'ring' && n.call && n.conv;
     const note = ring
-        ? new Notification({ toastXml: ringToastXml(n) })
-        : new Notification({
-            title: n.title, body: n.body, icon: appIcon(),
-            timeoutType: n.sticky ? 'never' : 'default',
-        });
-    // A ring's clicks arrive through onActivation, with their arguments.
+        ? new Notification({ toastXml: toasts.ringXml(n, diskAsset('app.png')) })
+        : new Notification({ title: n.title, body: n.body, icon: appIcon() });
     if (!ring) note.on('click', () => openIntent(n));
     note.on('close', () => { if (live.get(n.tag) === note) live.delete(n.tag); });
     live.set(n.tag, note);
     note.show();
-    if (ring && win && !win.isFocused()) win.flashFrame(true);
 }
 
 function openIntent(n, extra = {}) {
@@ -397,17 +416,75 @@ function openIntent(n, extra = {}) {
     win.webContents.send('cw:open', intent);
 }
 
-function onActivation(args) {
-    const m = /^cw:(open|answer|decline):(\d+):([0-9a-f-]{8,64})$/i.exec(String(args || ''));
-    if (!m) { showWindow(); return; }
-    const [, verb, conv, call] = m;
-    closeTag('cw-ring-' + conv);
-    if (verb === 'decline') {
-        // Declining needs no window: the page, alive in the background, says no.
-        if (win) win.webContents.send('cw:open', { conv: Number(conv), call, decline: true });
+function onActivation(details) {
+    const a = toasts.parseArgs(details.arguments);
+    if (!a) { showWindow(); return; }
+    if (a.verb === 'open' || a.verb === 'answer' || a.verb === 'decline') {
+        closeTag('cw-ring-' + a.conv);
+        if (a.verb === 'decline') {
+            // Declining needs no window: the page, alive in the background, says no.
+            if (win) win.webContents.send('cw:open', { conv: a.conv, call: a.call, decline: true });
+            return;
+        }
+        openIntent({ conv: a.conv, call: a.call }, a.verb === 'answer' ? { answer: true } : {});
         return;
     }
-    openIntent({ conv: Number(conv), call }, verb === 'answer' ? { answer: true } : {});
+    if (a.verb === 'reply' || a.verb === 'read') {
+        closeTag('cw-conv-' + a.conv);
+        const text = a.verb === 'reply' ? String(details.userInputs?.reply ?? details.reply ?? '').trim() : '';
+        // Send with nothing typed: the conversation opens, ready to type there.
+        if (a.verb === 'reply' && !text) { openIntent({ conv: a.conv }, { reply: true }); return; }
+        act({ act: a.verb, conv: a.conv, msg: a.msg, text });
+        return;
+    }
+    if (a.conv) threads.delete('cw-conv-' + a.conv);
+    openIntent({ conv: a.conv, msg: a.msg, admin: a.admin });
+}
+
+/* ---------------- answering from a toast ----------------
+   Mark as read and the reply box are done by the page, which is signed in and
+   alive in the background, and it says whether that worked. A reply it could not
+   send, or never answered for, comes back as a notification with the words in
+   it, so nothing typed is lost. */
+
+const acts = new Map();
+let actSeq = 0;
+const ACT_WAIT_MS = 20_000;
+// The page says when it can take them (preload.js, as the page registers). Until
+// then they wait: a toast clicked in the notification centre can start the app,
+// and the page is still loading then. Any navigation starts the wait again.
+let actionsReady = false;
+const waitingActs = [];
+
+function act(a) {
+    const id = ++actSeq;
+    acts.set(id, { ...a, timer: setTimeout(() => actDone(id, false), ACT_WAIT_MS) });
+    waitingActs.push({ id, act: a.act, conv: a.conv, msg: a.msg, text: a.text });
+    flushActs();
+}
+
+function flushActs() {
+    while (actionsReady && win && !win.isDestroyed() && waitingActs.length) {
+        const m = waitingActs.shift();
+        if (acts.has(m.id)) win.webContents.send('cw:act', m);
+    }
+}
+
+function actDone(id, ok) {
+    const a = acts.get(id);
+    if (!a) return;
+    acts.delete(id);
+    clearTimeout(a.timer);
+    const queued = waitingActs.findIndex((m) => m.id === id);
+    if (queued >= 0) waitingActs.splice(queued, 1);
+    if (ok || a.act !== 'reply' || !Notification.isSupported()) return;
+    const tag = 'cw-unsent-' + a.conv;
+    closeTag(tag);
+    const note = new Notification({ title: S('replyFailed'), body: a.text, icon: appIcon() });
+    note.on('click', () => openIntent({ conv: a.conv }));
+    note.on('close', () => { if (live.get(tag) === note) live.delete(tag); });
+    live.set(tag, note);
+    note.show();
 }
 
 /* ---------------- the bridge ----------------
@@ -419,26 +496,45 @@ const fromLocalPage = (e) => !!win && e.sender === win.webContents && (e.senderF
 
 const clipText = (v, max) => String(v ?? '').slice(0, max);
 const posInt = (v) => (Number.isInteger(Number(v)) && Number(v) > 0 ? Number(v) : undefined);
+// A picture the page drew. toasts.savePicture checks it properly.
+const pictureData = (v, max) => (typeof v === 'string' && v.length <= max && v.startsWith('data:image/') ? v : null);
 
 ipcMain.on('cw:notify', (e, raw) => {
     if (!fromApp(e) || !raw || typeof raw !== 'object') return;
     const tag = clipText(raw.tag, 64);
     if (!/^[\w-]+$/.test(tag)) return;
+    const labels = raw.labels && typeof raw.labels === 'object' ? raw.labels : {};
     notify({
         kind: clipText(raw.kind, 16), tag,
         title: clipText(raw.title, 200) || APP_NAME,
         body: clipText(raw.body, 1000),
         sticky: raw.sticky === true,
-        conv: posInt(raw.conv), msg: posInt(raw.msg),
+        conv: posInt(raw.conv), msg: posInt(raw.msg), last: posInt(raw.last),
         call: /^[0-9a-f-]{8,64}$/i.test(String(raw.call || '')) ? String(raw.call) : undefined,
         admin: raw.admin === true,
-        answer: clipText(raw.labels?.answer || 'Accept', 40),
-        decline: clipText(raw.labels?.decline || 'Decline', 40),
+        answer: clipText(labels.answer || 'Accept', 40),
+        decline: clipText(labels.decline || 'Decline', 40),
+        labels: {
+            reply: clipText(labels.reply, 40), read: clipText(labels.read, 40),
+            hint: clipText(labels.hint, 60), send: clipText(labels.send, 40),
+        },
+        face: pictureData(raw.face, 800_000),
+        picture: pictureData(raw.picture, 4_200_000),
     });
 });
 
 ipcMain.on('cw:close', (e, tag) => {
     if (fromApp(e)) closeTag(String(tag));
+});
+
+ipcMain.on('cw:actions-ready', (e) => {
+    if (!fromApp(e)) return;
+    actionsReady = true;
+    flushActs();
+});
+
+ipcMain.on('cw:act-done', (e, r) => {
+    if (fromApp(e) && r && typeof r === 'object') actDone(Number(r.id), r.ok === true);
 });
 
 ipcMain.on('cw:unread', (e, count, badge) => {

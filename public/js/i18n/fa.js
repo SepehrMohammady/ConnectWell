@@ -175,6 +175,8 @@ export default {
     "push.answered_elsewhere": "در دستگاه دیگری پاسخ داده شد",
     "push.declined_elsewhere": "در دستگاه دیگری رد شد",
     "push.delreq": "می‌خواهد پیامی را که خوانده‌اید حذف کند",
+    "push.mark_read": "خوانده شد",
+    "push.reply_hint": "پاسخ بنویسید",
     "push.test": "اعلان‌ها روی این دستگاه کار می‌کنند.",
     "app.profile.newPassword": "رمز عبور جدید (حداقل ۸ کاراکتر)",
     "app.profile.passwordUpdated": "رمز عبور به‌روز شد. دستگاه‌های دیگر شما از حساب خارج شدند.",

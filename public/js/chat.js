@@ -1017,6 +1017,22 @@ export function markRead(convId) {
         .catch(() => { sentRead.delete(convId); });   // let a failed report retry
 }
 
+// Read from outside the thread, up to one message: a notification's Mark as read,
+// or a reply typed into it. Anything newer stays unread.
+export function markReadUpTo(convId, messageId) {
+    const conv = S.convs.get(convId);
+    const upTo = Math.trunc(Number(messageId) || 0);
+    if (!conv || upTo <= 0) return;
+    if (!conv.lastMessage || upTo >= conv.lastMessage.id) {
+        conv.unread = 0;
+        bus.emit('convs-changed');
+    }
+    if ((sentRead.get(convId) || 0) >= upTo) return;
+    sentRead.set(convId, upTo);
+    api('api/conversations/' + convId + '/read', { method: 'POST', body: { messageId: upTo } })
+        .catch(() => { sentRead.delete(convId); });
+}
+
 // After a WS reconnect, pull any messages that arrived in the open conversation
 // while the socket was down — those were never delivered via 'msg:new'.
 export async function reconcileActive() {
@@ -1174,6 +1190,28 @@ export function clearDrafts() {
 
 export function loadDraft(convId) {
     try { return localStorage.getItem(draftKey(convId)) || ''; } catch { return ''; }
+}
+
+// A reply typed into a notification (the Windows app's reply box): sent as it
+// is, to the conversation, and fed into the thread like the socket's echo.
+export async function sendReply(convId, content) {
+    const { message } = await api('api/conversations/' + convId + '/messages', {
+        method: 'POST', body: { content },
+    });
+    onMsgNew(message);
+    bus.emit('msg-sent', message);
+    return message;
+}
+
+// A reply that could not be sent waits in the conversation's draft, after
+// whatever was already there, and in the message box if the thread is open.
+export function keepUnsent(convId, text) {
+    const input = $('composer-input');
+    const open = S.activeConvId === convId && input;
+    const had = open ? input.value : loadDraft(convId);
+    const merged = had ? had + '\n' + text : text;
+    if (open) { input.value = merged; autosize(); }
+    saveDraft(convId, merged);
 }
 
 async function sendText() {

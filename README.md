@@ -53,6 +53,7 @@ as an app on Android and Windows.
 ### Notifications and apps
 
 - Notifications for messages, calls and reactions reach a phone or computer even when ConnectWell is closed, and incoming calls ring.
+- A notification shows who it is from, with their photo or initials, and a photo that came with the message. Mark as read and Reply work from the notification itself, and in the Windows app the reply is typed right there.
 - The activity bell collects missed calls and reactions to your messages. Each one opens the message it is about.
 - Apps for Android and Windows, built from this repository for your own server. The Android app rings for calls; the Windows app stays in the tray and starts with Windows.
 - The install button offers each device what suits it: the Windows app on a PC, the Android app on an Android phone, and the web app on iPhone, iPad, Mac and Linux.
@@ -89,7 +90,7 @@ Two things involve other services:
   (Google's by default) for its public address, so that server sees the device's IP address.
 - Notifications travel through the push service of the browser's maker (Google, Microsoft,
   Mozilla or Apple), encrypted to the device. The service sees that a notification was sent, not
-  what it says.
+  what it says. Photos in a notification come to the device straight from your server.
 
 [SECURITY.md](SECURITY.md) explains what is protected and how. The full text is in the
 [privacy policy](https://semo-lab.com/connectwell/privacy-policy/).

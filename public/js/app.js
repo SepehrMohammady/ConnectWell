@@ -4,12 +4,12 @@ import { api, postBytes } from './api.js';
 import { makeAvatar } from './avatar.js';
 import {
     S, $, h, bus, net, toast, popSound, ringStop, avatarEl, userName, convTitle, convOther,
-    fmtListTime, fmtSize, userAvatar, convAvatarSrc, closeControl, svgIcon,
+    fmtListTime, fmtSize, userAvatar, userById, convAvatarSrc, closeControl, svgIcon,
 } from './core.js';
 import {
     initChat, openConv, closeConv, renderHeader, onMsgNew, onMsgDeleted, onTyping, markRead, reconcileActive,
     sysText, onMsgReaction, onRead, onMsgEdited, onDelReq, primeDelReqs, saveDraft, clearDrafts,
-    jumpToMessage,
+    jumpToMessage, markReadUpTo, sendReply, keepUnsent,
 } from './chat.js';
 import {
     initCalls, onCallState, onCallRing, onCallDeclined, onCallEnded, onRtc, updateChip, joinCall,
@@ -21,7 +21,7 @@ import { initInstall, setApps } from './install.js';
 import {
     initNotify, setPushKey, syncPush, enableNotifications, notificationState,
     isDesktopApp, forgetDevice, sendTest, notifyLocal, closeNotifications, setUnread,
-    reportActivity, startActivityReporting, openIntents, offerNotifications,
+    reportActivity, startActivityReporting, openIntents, openActions, offerNotifications,
 } from './notify.js';
 
 // A table of literal keys rather than 'app.bg.' + name: the i18n check scans the
@@ -162,9 +162,57 @@ function handleIntent(intent) {
         openConv(intent.conv);
         return;
     }
+    if (intent.reply) {
+        openConv(intent.conv).then(() => {
+            if (S.activeConvId === intent.conv) $('composer-input')?.focus();
+        });
+        return;
+    }
     if (intent.msg) { jumpToMessage(intent.conv, intent.msg); return; }
     openConv(intent.conv);
 }
+
+// What was done in a Windows message notification: Mark as read, or a reply
+// typed into it. Resolves to whether it worked. A reply that was not sent waits
+// in the conversation's draft, and the Windows app says so.
+async function handleAction({ act, conv, msg, text }) {
+    const convId = Number(conv);
+    if (!S.convs.has(convId) || (act !== 'read' && act !== 'reply')) return false;
+    // Answering is having read it, so both start here, while the notification's
+    // message is still the newest one from the others.
+    markReadUpTo(convId, msg);
+    closeNotifications('cw-conv-' + convId);
+    if (act === 'read') return true;
+    const content = String(text || '').trim();
+    if (!content) return true;
+    try {
+        await sendReply(convId, content);
+        return true;
+    } catch {
+        keepUnsent(convId, content);
+        return false;
+    }
+}
+
+/* What a notification shows besides its words: the face of the person it is
+   about (their photo, or their initials), a group's photo in the corner, and a
+   photo that came with a message. The same rules as the server's pushes
+   (lib/push.js), so a notification looks the same whoever shows it. */
+
+function noticePerson(id) {
+    return { name: userName(id), photo: userAvatar(userById(id)) };
+}
+
+const NOTICE_PICTURE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+function noticePicture(m) {
+    return m.type === 'image' && !m.purged && NOTICE_PICTURE_MIMES.has(m.mime)
+        && m.fileSize > 0 && m.fileSize <= 10 * 1024 * 1024 ? 'api/files/' + m.id : null;
+}
+
+const messageLabels = () => ({
+    reply: t('chat.reply'), read: t('push.mark_read'),
+    hint: t('push.reply_hint'), send: t('ui.composer.send'),
+});
 
 /* ---------------- activity ----------------
    The bell: missed calls and reactions to this user's messages, collected in
@@ -265,6 +313,7 @@ function onActivityNew(item) {
         title: userName(item.actorId),
         body: activityLabel(item),
         intent: { conv: item.convId, msg: item.kind === 'reaction' ? item.messageId : undefined },
+        from: noticePerson(item.actorId),
     });
 }
 
@@ -455,6 +504,7 @@ const EVENTS = {
         reportActivity(true);
         // Signed in, loaded and connected: a tapped notification can be acted on.
         openIntents(handleIntent);
+        openActions(handleAction);
     },
     'msg:new'(d) {
         const m = d.message;
@@ -471,6 +521,11 @@ const EVENTS = {
                 title: conv.type === 'group' ? convTitle(conv) : userName(m.senderId),
                 body: previewText(conv),
                 intent: { conv: conv.id },
+                from: noticePerson(m.senderId),
+                group: conv.type === 'group' ? convAvatarSrc(conv) : null,
+                picture: noticePicture(m),
+                last: m.id,
+                labels: messageLabels(),
             });
         }
         onMsgNew(m);
@@ -490,7 +545,23 @@ const EVENTS = {
     'msg:reaction'(d) { onMsgReaction(d.convId, d.messageId, d.reactions); },
     'activity:new'(d) { onActivityNew(d.item); },
     'activity:sync'(d) { activityUnseen = d.unseen; paintActivityBadge(); },
-    read(d) { onRead(d.convId, d.userId, d.lastReadId); },
+    read(d) {
+        onRead(d.convId, d.userId, d.lastReadId);
+        // Read on another device, or from a notification there: this device's
+        // badge and notification for the conversation are spent as well.
+        // Only once it is read to the end: a newer message keeps its notification.
+        if (S.me && d.userId === S.me.id) {
+            const conv = S.convs.get(d.convId);
+            const m = conv && conv.lastMessage;
+            if (conv && (!m || d.lastReadId >= m.id || m.senderId === S.me.id)) {
+                if (conv.unread) {
+                    conv.unread = 0;
+                    renderConvList();
+                }
+                closeNotifications('cw-conv-' + d.convId);
+            }
+        }
+    },
     'msg:delreq'(d) { onDelReq(d.request); },
     'msg:edited'(d) {
         const conv = S.convs.get(d.message.conversationId);
@@ -576,6 +647,8 @@ const EVENTS = {
                 ? t(d.kind === 'video' ? 'call.ring_sub_video_group' : 'call.ring_sub_voice_group', { title: convTitle(conv) })
                 : t(d.kind === 'video' ? 'call.ring_sub_video' : 'call.ring_sub_voice'),
             intent: { conv: d.convId, call: d.callId },
+            from: noticePerson(d.from),
+            group: conv?.type === 'group' ? convAvatarSrc(conv) : null,
         });
         // The Windows app's call toast is already ringing; two ringtones at once
         // would be noise. The banner in the window stays, just silent.

@@ -14,8 +14,10 @@
 import { api } from './api.js';
 import { $, h, net, toast } from './core.js';
 import { t } from './i18n.js';
+import './notice-art.js';
 
 const desktop = () => window.cwDesktop || null;
+const art = () => globalThis.cwNoticeArt || null;
 
 /* ---------------- the service worker ---------------- */
 
@@ -174,24 +176,72 @@ export async function sendTest() {
 
 /* ---------------- notifications the page shows itself ---------------- */
 
-async function showHere(title, body, { tag, sticky = false, labels = null, data = {} } = {}) {
+// Drawing a face or a photo takes a moment, so each tag's notifications are
+// handed on one at a time, in order. Closing a tag bumps its epoch, which drops
+// whatever was still being drawn for it: a call that stopped ringing meanwhile
+// must not start ringing afterwards.
+const turns = new Map();
+const epochs = new Map();
+const epochOf = (tag) => epochs.get(tag) || 0;
+
+function inTurn(tag, job) {
+    const run = (turns.get(tag) || Promise.resolve()).then(job).catch(() => { });
+    turns.set(tag, run);
+    run.then(() => { if (turns.get(tag) === run) turns.delete(tag); });
+}
+
+// The face of the person it is about, and a message's photo, as data: URLs. A
+// ringing call waits less for a photo than a message does.
+async function drawArt({ kind, from, group, picture }) {
+    const a = art();
+    if (!a) return { face: null, image: null };
+    const [face, image] = await Promise.all([
+        from ? a.face(from, { badge: group || null, waitMs: kind === 'ring' ? 1200 : 4000 }).catch(() => null) : null,
+        picture ? a.picture(picture).catch(() => null) : null,
+    ]);
+    return { face, image };
+}
+
+// The newest few lines of a conversation's notification, oldest first, like the
+// service worker's. `prev` is the notification on screen for the tag, if any.
+function mergeLines(prev, id, text) {
+    const lines = ((prev && prev.data && prev.data.lines) || []).filter((l) => l.id !== id);
+    lines.push({ id, text });
+    lines.sort((a, b) => a.id - b.id);
+    return lines.slice(-6);
+}
+
+async function showHere(title, body, { tag, sticky = false, labels = null, data = {}, look = {}, last = null } = {}) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const icon = look.face || 'icon-wash-192.png';
     // Through the worker where there is one: Android refuses `new Notification`
     // outright, and a click then arrives through the same path as a push's —
-    // including Accept and Decline on a call.
+    // including Accept and Decline on a call, and Reply and Mark as read.
     const reg = await worker(2000);
     if (reg) {
+        let text = body;
+        const extra = {};
+        if (data.kind === 'msg' && last) {
+            const [prev] = await reg.getNotifications({ tag }).catch(() => []);
+            const kept = mergeLines(prev, last, body);
+            text = kept.map((l) => l.text).join('\n');
+            extra.lines = kept;
+            extra.msg = kept[kept.length - 1].id;
+        }
+        const actions = labels && labels.answer
+            ? [{ action: 'answer', title: labels.answer }, { action: 'decline', title: labels.decline }]
+            : labels && labels.reply && labels.read && data.kind === 'msg' && last
+                ? [{ action: 'reply', title: labels.reply }, { action: 'read', title: labels.read }]
+                : [];
         await reg.showNotification(title, {
-            body, tag, requireInteraction: sticky,
-            icon: 'icon-wash-192.png', badge: 'badge-96.png', data,
-            actions: labels
-                ? [{ action: 'answer', title: labels.answer }, { action: 'decline', title: labels.decline }]
-                : [],
+            body: text, tag, renotify: data.kind === 'msg', requireInteraction: sticky,
+            icon, image: look.image || undefined, badge: 'badge-96.png', data: { ...data, ...extra },
+            actions,
         }).catch(() => { });
         return;
     }
     try {
-        const n = new Notification(title, { body, tag, icon: 'icon-wash-192.png', requireInteraction: sticky });
+        const n = new Notification(title, { body, tag, icon, requireInteraction: sticky });
         n.onclick = () => {
             try { window.focus(); } catch { /* some platforms refuse */ }
             handleIntent(intentFromData(data));
@@ -202,22 +252,39 @@ async function showHere(title, body, { tag, sticky = false, labels = null, data 
 
 // Called for everything the page learns about over its socket. Whether it is
 // shown — and by whom — follows the rules at the top of this file. `intent` is
-// where a tap should lead; `labels` names a call's Accept and Decline buttons.
+// where a tap should lead. `labels` names a call's Accept and Decline buttons,
+// or a message's Reply and Mark as read (with the Windows reply box's hint and
+// Send). `from` ({ name, photo }) is who it is about, `group` a group's photo,
+// `picture` a photo sent with a message, and `last` that message's id.
 // Returns true when the Windows app took it, which for a call means Windows is
 // already playing the ring.
-export function notifyLocal({ kind, tag, title, body, sticky = false, intent = {}, labels = null }) {
+export function notifyLocal({
+    kind, tag, title, body, sticky = false, intent = {}, labels = null,
+    from = null, group = null, picture = null, last = null,
+}) {
     const d = desktop();
     if (d) {
         if (isActiveNow()) return false;
-        d.notify({ kind, tag, title, body, sticky, labels, ...intent });
+        const epoch = epochOf(tag);
+        inTurn(tag, async () => {
+            const { face, image } = await drawArt({ kind, from, group, picture });
+            if (epochOf(tag) !== epoch) return;
+            d.notify({ kind, tag, title, body, sticky, labels, face, picture: image, last, ...intent });
+        });
         return true;
     }
     if (pushOn || isActiveNow()) return false;
-    showHere(title, body, { tag, sticky, labels, data: { kind, ...intent } });
+    const epoch = epochOf(tag);
+    inTurn(tag, async () => {
+        const look = await drawArt({ kind, from, group, picture });
+        if (epochOf(tag) !== epoch) return;
+        await showHere(title, body, { tag, sticky, labels, look, last, data: { kind, ...intent } });
+    });
     return false;
 }
 
 export async function closeNotifications(tag) {
+    epochs.set(tag, epochOf(tag) + 1);
     const d = desktop();
     if (d) { d.close(tag); return; }
     const reg = await worker(2000);
@@ -311,6 +378,8 @@ function intentFromData(d) {
         // own to decline from. Never read from a URL.
         decline: d.decline === true,
         admin: d.admin === true || d.admin === '1',
+        // A message notification's Reply: the conversation, ready to type.
+        reply: d.reply === true || d.reply === '1',
     };
     return intent.conv || intent.admin ? intent : null;
 }
@@ -367,6 +436,30 @@ export function initNotify() {
     }
     const d = desktop();
     if (d && d.onOpen) d.onOpen((data) => handleIntent(intentFromData(data)));
+    if (d && d.onAction) d.onAction((a) => runAction(a));
+}
+
+/* ---------------- answering from a Windows notification ----------------
+   The Windows app's message notifications have a reply box and Mark as read.
+   The app hands what was done to this page, which does it as the app itself
+   would and says whether it worked; a reply that was not sent comes back to the
+   person as a notification of its own. */
+
+let actionHandler = null;
+const actionWaiters = [];
+
+// The app calls this once it is signed in and has its conversations.
+export function openActions(handler) {
+    actionHandler = handler;
+    while (actionWaiters.length) actionWaiters.shift()();
+}
+
+async function runAction(a) {
+    if (!a || typeof a !== 'object') return false;
+    // A page that has just reloaded gets a moment to sign in.
+    if (!actionHandler) await new Promise((resolve) => { actionWaiters.push(resolve); setTimeout(resolve, 10_000); });
+    if (!actionHandler) return false;
+    try { return (await actionHandler(a)) === true; } catch { return false; }
 }
 
 /* ---------------- asking ----------------

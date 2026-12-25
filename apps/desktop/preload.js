@@ -3,10 +3,14 @@
 // page's own scripts, and hands the page a deliberately small surface:
 //
 //   window.cwDesktop  (on the ConnectWell server's pages)
-//     notify({ kind, tag, title, body, sticky, conv, msg, call, admin, labels })
+//     notify({ kind, tag, title, body, sticky, conv, msg, call, admin, labels,
+//              face, picture, last })
+//                          face and picture are data: URLs the page drew
 //     close(tag)           withdraw a notification, e.g. a call that stopped ringing
 //     setUnread(n)         taskbar badge and tray icon
 //     onOpen(fn)           a notification was clicked: where to go
+//     onAction(fn)         Mark as read, or a reply typed into a notification:
+//                          fn({ act, conv, msg, text }) resolves to whether it worked
 //
 //   window.cwShell    (on the setup and offline pages that ship with the app)
 //
@@ -58,6 +62,16 @@ if (location.protocol === 'file:') {
         onOpen: (fn) => {
             if (typeof fn !== 'function') return;
             ipcRenderer.on('cw:open', (_e, intent) => fn(intent));
+        },
+        onAction: (fn) => {
+            if (typeof fn !== 'function') return;
+            ipcRenderer.on('cw:act', async (_e, a) => {
+                let ok = false;
+                try { ok = (await fn({ ...a })) === true; } catch { ok = false; }
+                ipcRenderer.send('cw:act-done', { id: a && a.id, ok });
+            });
+            // Anything done in a toast while this page was loading comes now.
+            ipcRenderer.send('cw:actions-ready');
         },
     });
 }

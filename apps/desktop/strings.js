@@ -27,6 +27,7 @@ const STRINGS = {
         setupChecking: 'Checking…',
         setupBad: 'That is not a valid https:// address.',
         setupUnreachable: 'No ConnectWell server answered at that address.',
+        replyFailed: 'Your reply was not sent',
     },
     fa: {
         open: 'باز کردن {name}',
@@ -51,6 +52,7 @@ const STRINGS = {
         setupChecking: 'در حال بررسی…',
         setupBad: 'این یک نشانی معتبر https:// نیست.',
         setupUnreachable: 'هیچ سرور ConnectWell در این نشانی پاسخ نداد.',
+        replyFailed: 'پاسخ شما ارسال نشد',
     },
 };
 

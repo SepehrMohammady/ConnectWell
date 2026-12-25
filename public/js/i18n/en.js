@@ -310,6 +310,8 @@ export default {
     "push.answered_elsewhere": "Answered on another device",
     "push.declined_elsewhere": "Declined on another device",
     "push.delreq": "Asks to delete a message you have read",
+    "push.mark_read": "Mark as read",
+    "push.reply_hint": "Write a reply",
     "push.test": "Notifications work on this device.",
 
     /* Stored system events. The server also writes the English sentence to
