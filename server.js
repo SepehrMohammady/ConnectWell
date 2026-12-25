@@ -78,6 +78,18 @@ if (config.ANDROID_APP_ID.length) {
     });
 }
 
+// The app icon's old file names, answered with today's picture. A deploy adds
+// and replaces files but never deletes any, so the old pictures are still on
+// the server, and some devices keep asking for them for a while: a phone whose
+// service worker has not updated since, or a browser holding the old manifest.
+const RENAMED_ICONS = { 'icon-192.png': 'icon-wash-192.png', 'icon-512.png': 'icon-wash-512.png' };
+for (const [old, now] of Object.entries(RENAMED_ICONS)) {
+    app.get(B + '/' + old, (req, res) => {
+        res.set('Cache-Control', 'public, max-age=86400');
+        res.sendFile(path.join(__dirname, 'public', now));
+    });
+}
+
 app.use(B + '/api', api);
 app.use(B, express.static(path.join(__dirname, 'public'), {
     setHeaders(res, filePath) {
