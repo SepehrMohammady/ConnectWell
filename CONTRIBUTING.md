@@ -78,7 +78,8 @@ These aren't matters of taste. Breaking one breaks the app.
 from the server, so the server's two dependencies stay two. The Windows app has its own
 `package.json` (Electron and electron-builder), and the Android app is a Gradle project. Both
 are thin: the interface is always the web app, so most changes belong in `public/`. If you change
-the logo, run `node apps/icons.mjs` to make every icon again from it.
+the logo (the drawings in `logo/`), run `node apps/icons.mjs` to make every icon, the Android
+start picture and the web app's `logo.css` again from it.
 
 ## Style
 

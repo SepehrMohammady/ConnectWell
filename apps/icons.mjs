@@ -1,11 +1,15 @@
-// Derives every app icon from one source: logo/adaptive-icon.png, the dark mark
-// on a transparent 1024x1024 canvas. Run it again after changing the logo:
+// Derives every app icon and the logo inside the apps from the drawings in logo/.
+// Run it again after changing one:
 //
 //     node apps/icons.mjs
 //
+// adaptive-icon.png is the mark on a transparent 1024x1024 canvas, for the icons.
+// symbol.png and name.png are the two parts of the logo, cut to their edges and
+// large enough for a screen of 4 px per dp, for the start picture and the pages.
+//
 // Plain Node with no image library, in keeping with the rest of the project: a
 // minimal PNG reader and writer over node:zlib (8-bit RGB/RGBA, which is all
-// the source ever is) and an area-averaging resize that keeps thin strokes
+// the sources ever are) and an area-averaging resize that keeps thin strokes
 // intact at 16 px.
 
 import fs from 'node:fs';
@@ -104,6 +108,30 @@ function writePng(file, img) {
     fs.writeFileSync(file, png);
     console.log('  ' + path.relative(ROOT, file).replace(/\\/g, '/') + `  ${width}x${height}`);
     return png;
+}
+
+// A picture that is used as a mask: only its transparency counts. 16 steps of it
+// look the same as 256 and take less than half the space, which matters for a
+// picture inside a stylesheet.
+function maskPng(img) {
+    const { width, height, data } = img;
+    const stride = Math.ceil(width / 2) + 1;            // 4 bits a pixel, and the filter byte
+    const raw = Buffer.alloc(stride * height);
+    for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+            const step = Math.round(data[(y * width + x) * 4 + 3] * 15);
+            raw[y * stride + 1 + (x >> 1)] |= x & 1 ? step : step << 4;
+        }
+    }
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 4; ihdr[9] = 3;               // a palette of 16: black, from clear to solid
+    return Buffer.concat([
+        SIGNATURE, chunk('IHDR', ihdr), chunk('PLTE', Buffer.alloc(48)),
+        chunk('tRNS', Buffer.from(Array.from({ length: 16 }, (_, i) => i * 17))),
+        chunk('IDAT', zlib.deflateSync(raw, { level: 9 })), chunk('IEND', Buffer.alloc(0)),
+    ]);
 }
 
 function writeText(file, text) {
@@ -243,9 +271,16 @@ function centred(mark, size, markWidth, background = null) {
 /* ---------------- the assets ---------------- */
 
 const DARK = '#44464e';      // the mark as drawn on light surfaces
-const LIGHT = '#e8ebf0';     // the mark on dark surfaces (the splash, dark taskbars)
+const LIGHT = '#e8ebf0';     // the mark on dark surfaces (dark taskbars, dark browser tabs)
 const INK = '#ecedee';       // the mark on the Android icon's dark wash
 const RED = '#e5484d';
+// The logo inside the apps takes the text colour: --text in public/app.css, on
+// a light and on a dark background.
+const TEXT = { light: '#131820', dark: '#e8ecf1' };
+// The symbol's size when the app starts, in dp on Android and px on the web
+// (.logo-symbol in public/app.css). The two must agree: the page takes over from
+// Android's picture, and the symbol must not move or change size.
+const START = { width: 137.5, height: 104 };
 
 // The Android icon's background, the dark wash: the app's dark background with
 // three glows over it, bottom layer first. Each glow is its full colour at the
@@ -318,6 +353,8 @@ const dark = tint(mark, DARK);
 const light = tint(mark, LIGHT);
 const onWash = tint(mark, INK);
 const white = tint(mark, '#ffffff');
+const symbol = readPng(at('logo', 'symbol.png'));
+const wordmark = readPng(at('logo', 'name.png'));
 
 // The app icon as one finished picture: the part of the wash an Android
 // launcher shows, with the mark at the size it has there. It is the same icon
@@ -365,6 +402,17 @@ writePng(at('public', 'icon-wash-512.png'), icon512);
 // Full squares: the manifest's maskable icon, and the iPhone's Home Screen.
 writePng(at('public', 'icon-wash-maskable-512.png'), finished(512, { square: true }));
 writePng(at('public', 'icon-wash-180.png'), finished(180, { square: true }));
+// The logo inside the web app. The pictures travel in a stylesheet because that
+// is there before the first frame, and a picture of its own is not: the symbol
+// would blink out while Android's start picture hands over to the page.
+writeText(at('public', 'logo.css'), `/* The logo's two pictures, cut to their edges. They are masks: app.css fills them
+   with the text colour, so one pair serves the light and the dark theme.
+   Written by apps/icons.mjs. */
+:root {
+    --logo-symbol: url("data:image/png;base64,${maskPng(symbol).toString('base64')}");
+    --logo-name: url("data:image/png;base64,${maskPng(wordmark).toString('base64')}");
+}
+`);
 // The README shows the same icon.
 writePng(at('.github', 'readme', 'icon.png'), icon512);
 
@@ -383,8 +431,13 @@ for (const [name, scale] of Object.entries(DENSITIES)) {
     // Themed icons (Android 13+) are tinted from this layer. It is the dark
     // mark that used to be the foreground, so they look as they always have.
     writePng(path.join(RES, `mipmap-${name}`, 'ic_launcher_monochrome.png'), centred(dark, 108 * scale, 52 * scale));
-    // Shown while the web app loads, on the dark background colour.
-    writePng(path.join(RES, `drawable-${name}`, 'splash.png'), centred(light, 128 * scale, 100 * scale));
+    // The start picture: the symbol alone, dark on the light background and
+    // light on the dark one, as the phone is set. An even width, as the page
+    // draws it. The largest one is the drawing itself.
+    const start = scale === 4 ? symbol
+        : resize(symbol, 2 * Math.round(START.width * scale / 2), START.height * scale);
+    writePng(path.join(RES, `drawable-${name}`, 'splash.png'), tint(start, TEXT.light));
+    writePng(path.join(RES, `drawable-night-${name}`, 'splash.png'), tint(start, TEXT.dark));
 }
 // Adaptive icon background: the wash, as a vector.
 writeText(path.join(RES, 'drawable', 'ic_launcher_wash.xml'), washVector());

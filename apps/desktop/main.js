@@ -142,6 +142,10 @@ app.on('web-contents-created', (e, contents) => {
 
 /* ---------------- the window ---------------- */
 
+// The page's own background (--bg in public/app.css). The window stands in it for
+// a moment before the page appears.
+const BACKGROUND = { dark: '#0e1013', light: '#eef1f5' };
+
 function createWindow() {
     const b = settings.bounds || {};
     win = new BrowserWindow({
@@ -150,7 +154,7 @@ function createWindow() {
         show: false,
         title: APP_NAME,
         icon: appIcon(),
-        backgroundColor: '#0e1013',
+        backgroundColor: settings.background || BACKGROUND[nativeTheme.shouldUseDarkColors ? 'dark' : 'light'],
         webPreferences: {
             preload: path.join(__dirname, 'preload.js'),
             contextIsolation: true,
@@ -188,6 +192,14 @@ function createWindow() {
         const mainFrame = details?.isMainFrame ?? isMainFrame;
         const sameDocument = details?.isSameDocument ?? isInPlace;
         if (mainFrame && !sameDocument) actionsReady = false;
+    });
+    // The page says its background in its theme-color (js/theme.js), which knows
+    // when someone chose light or dark in the app. Remembered for the next start.
+    wc.on('did-change-theme-color', (e, color) => {
+        if (!color || color === settings.background) return;
+        settings.background = color;
+        saveSettings();
+        win.setBackgroundColor(color);
     });
     wc.on('will-navigate', (e, target) => {
         if (inScope(target)) return;

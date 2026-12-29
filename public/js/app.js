@@ -54,6 +54,11 @@ async function boot() {
         await enterApp();
     } catch {
         show('view-auth');
+    } finally {
+        // In the same step that filled the first view, so the browser draws the
+        // view and the end of the loading screen as one frame, with no blank
+        // between them.
+        $('loading').remove();
     }
 }
 
@@ -767,6 +772,8 @@ export function renderConvList() {
         item.append(side);
         list.append(item);
     }
+    // With nothing to list, app.css puts the big logo and the start buttons there.
+    $('view-app').classList.toggle('no-chats', !convs.length);
     updateTitle();
 }
 bus.on('convs-changed', renderConvList);
@@ -1740,8 +1747,8 @@ async function adminModal() {
 /* ---------------- sidebar init ---------------- */
 
 function initSidebar() {
-    $('btn-new-chat').addEventListener('click', newChatModal);
-    $('btn-new-group').addEventListener('click', newGroupModal);
+    for (const id of ['btn-new-chat', 'btn-start-chat']) $(id).addEventListener('click', newChatModal);
+    for (const id of ['btn-new-group', 'btn-start-group']) $(id).addEventListener('click', newGroupModal);
     $('chat-title-wrap').addEventListener('click', convInfoModal);
     $('btn-activity').addEventListener('click', activityModal);
     $('btn-admin').addEventListener('click', adminModal);

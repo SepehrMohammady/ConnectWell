@@ -13,6 +13,7 @@
     <link rel="icon" type="image/png" sizes="256x256" href="favicon.png">
     <link rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg">
     <link rel="apple-touch-icon" sizes="180x180" href="icon-wash-180.png">
+    <link rel="stylesheet" href="logo.css">
     <link rel="stylesheet" href="app.css">
     <!-- Resolves the theme before first paint, so there is no flash of the wrong
          palette. Must stay a blocking script in <head>. -->
@@ -20,9 +21,41 @@
     <!-- Resolves the language and stamps lang/dir on <html> before first paint.
          Blocking, for the same reason as theme.js. -->
     <script src="js/lang.js"></script>
+    <!-- Everything js/app.js imports, asked for at once. The browser would find
+         these files level by level, and wait a whole round trip for each level
+         before it can ask for the chats. test/start-screen.js checks the list. -->
+    <link rel="modulepreload" href="js/api.js">
+    <link rel="modulepreload" href="js/avatar.js">
+    <link rel="modulepreload" href="js/bg.js">
+    <link rel="modulepreload" href="js/calls.js">
+    <link rel="modulepreload" href="js/chat.js">
+    <link rel="modulepreload" href="js/core.js">
+    <link rel="modulepreload" href="js/eco.js">
+    <link rel="modulepreload" href="js/i18n.js">
+    <link rel="modulepreload" href="js/i18n/en.js">
+    <link rel="modulepreload" href="js/i18n/fa.js">
+    <link rel="modulepreload" href="js/install.js">
+    <link rel="modulepreload" href="js/notice-art.js">
+    <link rel="modulepreload" href="js/notify.js">
 </head>
 
 <body>
+
+    <!-- ============ Loading ============ -->
+    <!-- First in the page, so it is there from the first frame, until there is
+         something to show under it (boot in js/app.js). Its words are here in both
+         languages because the dictionaries only arrive with the modules; app.css
+         shows the one js/lang.js has put on <html>. -->
+    <div id="loading" class="loading">
+        <p class="sr-only"><span class="in-en">ConnectWell, loading</span><span class="in-fa">ConnectWell، در حال بارگذاری</span></p>
+        <span class="logo-symbol" aria-hidden="true"></span>
+        <div class="loading-rest" aria-hidden="true">
+            <span class="logo-name"></span>
+            <p class="logo-tag">Meaningful connections</p>
+            <svg class="spinner" viewBox="0 0 36 36"><path d="M18 4a14 14 0 1 1-13.3 9.6"/></svg>
+            <p class="loading-word"><span class="in-en">Loading...</span><span class="in-fa">در حال بارگذاری…</span></p>
+        </div>
+    </div>
 
     <!-- In the document flow, ABOVE the views: a fixed bar would cover the header
          it warns over, and compensating for its height cannot be kept exact. -->
@@ -34,10 +67,7 @@
     <!-- ============ Auth ============ -->
     <div id="view-auth" class="view center-view" hidden>
         <div class="auth-card">
-            <div class="brand big">
-                <span class="brand-mark" aria-hidden="true"></span>
-                <h1>ConnectWell</h1>
-            </div>
+            <h1 class="logo" aria-label="ConnectWell"><span class="logo-symbol"></span><span class="logo-name"></span></h1>
             <p class="auth-tag" data-i18n="ui.auth.tagline">Private messenger</p>
 
             <div class="auth-tabs">
@@ -68,10 +98,7 @@
     <!-- ============ Pending approval ============ -->
     <div id="view-pending" class="view center-view" hidden>
         <div class="auth-card">
-            <div class="brand big">
-                <span class="brand-mark" aria-hidden="true"></span>
-                <h1>ConnectWell</h1>
-            </div>
+            <h1 class="logo" aria-label="ConnectWell"><span class="logo-symbol"></span><span class="logo-name"></span></h1>
             <div class="pending-icon">⏳</div>
             <h2 data-i18n="ui.pending.title">Almost there</h2>
             <p class="pending-text"><span data-i18n="ui.pending.line1">Your account is waiting for the admin's approval.</span><br><span data-i18n="ui.pending.line2">This page checks automatically.</span></p>
@@ -86,10 +113,7 @@
 
         <aside id="sidebar">
             <header class="sb-head">
-                <div class="brand">
-                    <span class="brand-mark" aria-hidden="true"></span>
-                    <span>ConnectWell</span>
-                </div>
+                <h1 class="logo-title" aria-label="ConnectWell"><span class="logo-symbol"></span><span class="logo-name"></span></h1>
                 <div class="sb-actions">
                     <button id="btn-theme" class="icon-btn" title="Theme" type="button" data-pref="system">
                         <!-- "Follow the device": a sun whose other half is a moon,
@@ -129,8 +153,18 @@
 
         <main id="chatpane">
             <div id="chat-empty" class="chat-empty">
+                <!-- With no conversations at all: the big logo and the two ways to
+                     start. On a phone it takes the list's place (app.css). -->
+                <div class="start">
+                    <div class="logo" aria-hidden="true"><span class="logo-symbol"></span><span class="logo-name"></span></div>
+                    <p class="logo-tag" lang="en">Meaningful connections</p>
+                    <div class="start-buttons">
+                        <button id="btn-start-chat" class="btn" type="button" data-i18n="ui.sidebar.newChat">New chat</button>
+                        <button id="btn-start-group" class="btn ghost" type="button" data-i18n="ui.sidebar.newGroup">New group</button>
+                    </div>
+                </div>
                 <div class="chat-empty-inner">
-                    <span class="brand-mark" aria-hidden="true"></span>
+                    <span class="logo-symbol" aria-hidden="true"></span>
                     <p><span data-i18n="ui.chat.empty.line1">Select a conversation</span><br><span data-i18n="ui.chat.empty.line2">or start a new one.</span></p>
                 </div>
             </div>

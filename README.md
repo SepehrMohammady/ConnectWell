@@ -135,8 +135,8 @@ Google's Android Browser Helper, and the Windows app uses Electron and electron-
 1. Install Node.js 22.5 or newer (`engines` in package.json).
 2. `npm install`
 3. `npm start` runs the server at http://127.0.0.1:3010/connectwell/.
-4. `npm test` checks the translations and the notification encryption, and loads every module
-   in both languages. Run it before every commit.
+4. `npm test` checks the translations, the start screen and the notification encryption, and
+   loads every module in both languages. Run it before every commit.
 5. Each server signs its Android app with its own key, kept in an instance folder outside this
    repository ([docs/APPS.md](docs/APPS.md)).
 

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Android and then Chrome show while the app starts: drawable/splash, in the
+     light or dark version, moved to where the page draws the same symbol. -->
+<app.connectwell.twa.StartSymbol />

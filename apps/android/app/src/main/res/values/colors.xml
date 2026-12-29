@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The web app's own backgrounds (the bg colours in public/app.css), so the page
+     takes over from the start picture without a change of colour. -->
+<resources>
+    <color name="background_light">#eef1f5</color>
+    <color name="background_dark">#0e1013</color>
+    <!-- Behind the start picture; values-night has the dark one. Written out, not
+         @color/background_light: the manifest names this colour, and Android follows
+         such a pointer once, in light mode, when it installs the app. -->
+    <color name="splash_background">#eef1f5</color>
+</resources>

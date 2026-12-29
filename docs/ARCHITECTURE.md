@@ -29,11 +29,12 @@ lib/webpush.js     the Web Push protocol (VAPID, aes128gcm) on node:crypto
 lib/apps.js        the app builds in APPS_DIR offered to members
 lib/util.js        hashing, validation, small helpers
 public/            the web app: index.html, app.css, js/*
+public/logo.css    the logo's pictures, written by apps/icons.mjs
 public/sw.js       service worker: installability, and showing pushed notifications
 public/js/i18n/    en.js and fa.js dictionaries
 apps/              the Android (Trusted Web Activity) and Windows (Electron) apps
 deploy/            run + watchdog scripts, nginx snippet, sudo setup
-test/              i18n checks, push crypto against the RFC, module smoke tests
+test/              i18n and start screen checks, push crypto against the RFC, module smoke tests
 docs/              this documentation
 ```
 
@@ -194,9 +195,10 @@ npm test
 
 Checks that every referenced translation key resolves, that no key is unused,
 that the Farsi dictionary matches English key-for-key and slot-for-slot, that no
-`t()` is called at module scope, that Web Push encryption reproduces RFC 8291's
-worked example byte for byte and its VAPID tokens verify, and that every
-frontend module executes under a DOM shim in both languages.
+`t()` is called at module scope, that both apps start in the page's colours and
+Android's start picture has the size of the page's, that Web Push encryption
+reproduces RFC 8291's worked example byte for byte and its VAPID tokens verify,
+and that every frontend module executes under a DOM shim in both languages.
 
 ## Versioning
 

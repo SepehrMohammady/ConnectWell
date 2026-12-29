@@ -46,24 +46,34 @@
             <meta-data
                 android:name="android.support.customtabs.trusted.DEFAULT_URL"
                 android:value="@string/launchUrl" />
+            <!-- For the system bars Chrome is given both colours and picks by the
+                 phone's mode itself. -->
             <meta-data
                 android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR"
-                android:resource="@color/themeColor" />
+                android:resource="@color/background_light" />
             <meta-data
                 android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR_DARK"
-                android:resource="@color/themeColor" />
+                android:resource="@color/background_dark" />
             <meta-data
                 android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR"
-                android:resource="@color/themeColor" />
+                android:resource="@color/background_light" />
             <meta-data
                 android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR_DARK"
-                android:resource="@color/themeColor" />
+                android:resource="@color/background_dark" />
+            <!-- The line above the navigation bar: left out, the library draws it in the
+                 LIGHT colour in dark mode. "androix" is how the library spells it. -->
+            <meta-data
+                android:name="androix.browser.trusted.NAVIGATION_BAR_DIVIDER_COLOR_DARK"
+                android:resource="@color/background_dark" />
+            <!-- The first moment: the symbol alone on the app's background, light
+                 or dark as the phone is set. Chrome keeps showing it until the page
+                 draws its loading screen, which has the symbol in the same place. -->
             <meta-data
                 android:name="android.support.customtabs.trusted.SPLASH_IMAGE_DRAWABLE"
-                android:resource="@drawable/splash" />
+                android:resource="@drawable/start_picture" />
             <meta-data
                 android:name="android.support.customtabs.trusted.SPLASH_SCREEN_BACKGROUND_COLOR"
-                android:resource="@color/backgroundColor" />
+                android:resource="@color/splash_background" />
             <meta-data
                 android:name="android.support.customtabs.trusted.SPLASH_SCREEN_FADE_OUT_DURATION"
                 android:value="300" />

@@ -282,13 +282,50 @@ APK installs over the old one.
 | Android: calls do not ring | The *Calls* channel was turned down in the app's notification settings, or the phone is on silent. |
 | Windows: no notifications at all | Notifications for the app are off in *Settings → System → Notifications*, or Focus assist is on. |
 
+## How the Android app starts
+
+Three programs draw the first second, one after the other: the app's own launcher
+activity, then the browser while the page loads, then the page's loading screen.
+The browser is Chrome, or the phone's default browser if that one can do it too,
+such as Edge. All three show the same symbol, and it must not move, change size or
+change colour from one to the next. `apps/icons.mjs` makes the pictures, and
+`test/start-screen.js` compares their size and colours with `public/app.css`. The
+rest is in `StartPicture.java`, because of four things that are easy to forget:
+
+- **The browser refuses the picture without a permission.** Since version 152
+  (September 2026) it checks that the app may read the file it sends, and a file of
+  the app's own does not count until the app has given itself that permission.
+  Without it an empty page shows until ours has loaded. The library does this by
+  itself from version 2.8.0 on.
+- **The browser gets the picture as a file, written once per update of the app.**
+  The library keeps it in the app's storage (`files/twa_splash/splash_image.png`)
+  and writes it again only after an update. Without help, the browser would show the
+  dark symbol on the dark background after the phone changed from light to dark.
+- **The page is not in the middle of the screen.** It sits between the status bar
+  and the navigation bar, which have different heights. The launcher activity
+  centres the picture in the whole window, and so does the browser from version 142
+  on Android 11 and newer; older ones stay between the bars.
+- **The launcher activity keeps the clock white**, also on a light background.
+
+The colour behind the picture is `splash_background`, once in `values/colors.xml`
+and once in `values-night/colors.xml`. Write the value itself there, never
+`@color/...`: the manifest names this colour, and Android follows such a pointer
+once, in light mode, so dark mode would get the light background.
+
+The first moment follows the phone's light or dark mode. Android does not know
+about a theme chosen inside ConnectWell until the page is there.
+
+None of this runs when Android has closed both the app and the browser in the
+background and somebody comes back. The browser restores the page by itself: first
+an empty page of its own, then our loading screen.
+
 ## What is in `apps/`
 
 ```
 apps/build.mjs          builds both apps for one instance folder
-apps/icons.mjs          derives every icon from logo/adaptive-icon.png
+apps/icons.mjs          derives every icon, the start picture and public/logo.css from logo/
 apps/android/           Gradle project: the Trusted Web Activity
-  app/src/main/java/…   DelegationService (ringing calls), Channels, Application
+  app/src/main/java/…   DelegationService (ringing calls), Channels, StartPicture and StartSymbol (the first moment), Application
 apps/desktop/           Electron: main.js (tray, notifications), toasts.js (how they look), preload.js (the bridge)
 ```
 
