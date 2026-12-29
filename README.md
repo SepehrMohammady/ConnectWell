@@ -67,7 +67,7 @@ as an app on Android and Windows.
 
 ### Look and language
 
-- English and Farsi, with right-to-left layout, the Iranian calendar and Persian digits. Each message keeps its own text direction, so Farsi and English sit side by side.
+- English and Farsi, with right-to-left layout, the Iranian calendar and Farsi digits. Each message keeps its own text direction, so Farsi and English sit side by side.
 - Light and dark themes, or the device's setting, and a choice of conversation backgrounds.
 - Profile photos and group photos.
 
