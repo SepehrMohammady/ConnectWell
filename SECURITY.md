@@ -57,6 +57,7 @@ one.
   recoverable.
 - **Sessions** use random tokens, stored hashed, in `HttpOnly` `SameSite` cookies, which are also
   `Secure` when `PROD=1`. Signing out revokes the token and closes its connections.
+  Changing your password does the same on all your other devices.
 - **Registration** is open to anyone who reaches the address, but a new account can do nothing
   until an admin approves it. The first account created becomes the admin.
 - **Cross-site scripting.** A strict Content Security Policy allows no inline script or style
