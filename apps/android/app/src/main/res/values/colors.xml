@@ -8,4 +8,8 @@
          @color/background_light: the manifest names this colour, and Android follows
          such a pointer once, in light mode, when it installs the app. -->
     <color name="splash_background">#eef1f5</color>
+    <!-- Behind the mark in a notification: the two colours of the app icon. On a dark
+         phone they change places (values-night), because Android makes a dark circle
+         lighter there until it stands out from the card. -->
+    <color name="notification_icon_color">#121212</color>
 </resources>

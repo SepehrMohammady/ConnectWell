@@ -41,6 +41,7 @@ public class DelegationService extends com.google.androidbrowserhelper.trusted.D
     @Override
     public boolean onNotifyNotificationWithChannel(@NonNull String platformTag, int platformId,
             @NonNull Notification notification, @NonNull String channelName) {
+        useIconColour(notification);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (platformTag.contains(RING_TAG)) {
                 return post(platformTag, platformId, notification, Channels.CALLS, true);
@@ -50,6 +51,18 @@ public class DelegationService extends com.google.androidbrowserhelper.trusted.D
             }
         }
         return super.onNotifyNotificationWithChannel(platformTag, platformId, notification, channelName);
+    }
+
+    /**
+     * Puts the mark on the app icon's colour. Chrome sends none, and Android would
+     * then take the phone's theme colour. Where the lock screen hides what
+     * notifications say, it draws their public version, a notification of its own
+     * that Chrome puts inside: that one needs the colour too.
+     */
+    private void useIconColour(Notification notification) {
+        int colour = getColor(R.color.notification_icon_color);
+        notification.color = colour;
+        if (notification.publicVersion != null) notification.publicVersion.color = colour;
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
