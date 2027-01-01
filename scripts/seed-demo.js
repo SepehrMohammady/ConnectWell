@@ -15,7 +15,7 @@ const { hashPassword } = require('../lib/util');
 const PASSWORD = 'demo12345';
 
 if (DB.stmts.countUsers.get().n > 0) {
-    console.error('This database already has users — refusing to seed it.');
+    console.error('This database already has users, so nothing was added.');
     console.error('Point DATA_DIR at an empty directory and try again.');
     process.exit(1);
 }
@@ -44,7 +44,7 @@ const say = (convId, from, content, opts = {}) =>
 /* ---- a direct conversation with a bit of everything ---- */
 const direct = DB.getOrCreateDirect(ada.id, grace.id);
 const opener = say(direct.id, grace, 'Morning! Did the overnight run finish?');
-say(direct.id, ada, 'It did — 4,000 iterations, no crashes.', { replyTo: opener.id });
+say(direct.id, ada, 'It did. 4,000 iterations, no crashes.', { replyTo: opener.id });
 const q = say(direct.id, grace, 'Any idea what fixed it?');
 say(direct.id, ada, 'The retry loop. It was giving up one attempt too early.', { replyTo: q.id });
 const liked = say(direct.id, grace, 'Beautiful. I owe you a coffee.');
@@ -53,7 +53,7 @@ DB.stmts.addReaction.run(liked.id, ada.id, '👍', Date.now());
 /* ---- right-to-left, so the Farsi layout can be checked at a glance ---- */
 const rtl = DB.getOrCreateDirect(ada.id, alan.id);
 say(rtl.id, alan, 'سلام! این یک پیام آزمایشی برای بررسی چیدمان راست‌به‌چپ است.');
-say(rtl.id, ada, 'Looks right to me — and this English line should stay left-to-right.');
+say(rtl.id, ada, 'Looks right to me, and this English line should stay left-to-right.');
 say(rtl.id, alan, 'خوبه. مرسی 🙏');
 
 /* ---- a group, with the system events a real one accumulates ---- */
@@ -64,7 +64,7 @@ DB.addMessage({
     sysKey: 'sys.group_created', sysArgs: { name: ada.display_name },
 });
 const plan = say(group.id, ada, 'Agenda for Thursday: the punch-card reader, then budgets.');
-say(group.id, katherine, 'I can take the reader — I have the measurements already.', { replyTo: plan.id });
+say(group.id, katherine, 'I can take the reader. I have the measurements already.', { replyTo: plan.id });
 say(group.id, alan, 'Budgets will be short. We underspent again.');
 const cheer = say(group.id, grace, 'Underspending is a kind of achievement 🎉');
 for (const u of [ada, alan, katherine]) DB.stmts.addReaction.run(cheer.id, u.id, '😂', Date.now());
@@ -97,7 +97,7 @@ DB.stmts.addReaction.run(plan.id, katherine.id, '👍', now);
 const unread = DB.getOrCreateDirect(ada.id, katherine.id);
 say(unread.id, ada, 'Sending the figures over now.');
 say(unread.id, katherine, 'Got them, thank you.');
-say(unread.id, katherine, 'One question though — is column D gross or net?');
+say(unread.id, katherine, 'One question though: is column D gross or net?');
 say(unread.id, katherine, 'And should I use the revised exchange rate?');
 say(unread.id, katherine, 'No rush, tomorrow is fine.');
 
@@ -107,7 +107,7 @@ console.log(`Seeded ${DB.stmts.countUsers.get().n} accounts.
   grace      Grace Hopper
   alan       Alan Turing
   katherine  Katherine Johnson
-  newcomer   Hopeful Newcomer   (pending — approve them from the admin panel)
+  newcomer   Hopeful Newcomer   (pending: approve them from the admin panel)
 
   password for all of them: ${PASSWORD}
 

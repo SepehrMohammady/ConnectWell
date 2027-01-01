@@ -34,7 +34,7 @@ SNIPPET="$(cd "$(dirname "$0")" && pwd)/nginx-connectwell.conf"
 [ -f "$SNIPPET" ] || { echo "snippet not found: $SNIPPET"; exit 1; }
 
 if grep -q 'location \^~ /connectwell/' "$SITE"; then
-    echo "nginx already has the /connectwell/ block — nothing to change."
+    echo "nginx already has the /connectwell/ block, nothing to change."
 else
     cp "$SITE" "$SITE.bak.$(date +%s)"
     # Insert the snippet immediately after the site's `root` line, which is
@@ -61,4 +61,4 @@ fi
 
 nginx -t
 systemctl reload nginx
-echo "Done — ConnectWell is live at https://${DOMAIN:-your-domain}/connectwell/"
+echo "Done. ConnectWell is live at https://${DOMAIN:-your-domain}/connectwell/"

@@ -6,7 +6,7 @@ import { t } from './i18n.js';
 import { ecoOn, onEcoChange } from './eco.js';
 import {
     S, $, h, net, toast, avatarEl, userName, convTitle, ringStart, ringStop,
-    ringbackStart, ringbackStop, userById, userAvatar, convAvatarSrc,
+    ringbackStart, ringbackStop, userById, userAvatar, convAvatarSrc, fmtDur,
 } from './core.js';
 
 let iceServers = null;
@@ -511,6 +511,9 @@ export function onCallState(d) {
 export function onCallRing(d) {
     if (inCall() || d.from === S.me.id) return;
     dismissRing();
+    // An open question (ask in core.js) lies above everything and would keep the
+    // buttons below out of reach. It closes, which means no.
+    document.querySelector('dialog.ask')?.close();
     const conv = S.convs.get(d.convId);
     ring = { ...d, timeout: setTimeout(dismissRing, 60_000) };
     $('ring-title').textContent = userName(d.from);
@@ -582,7 +585,7 @@ function tileEl(name, { pip = false, mirror = false, muted = false, hasVideo = t
     if (muted) video.muted = true;   // only ever the local preview
     tile.append(video);
     if (!hasVideo) tile.append(avatarEl(name, { size: 'big', src }));
-    tile.append(h('span', { class: 'tile-name', text: name }));
+    tile.append(h('span', { class: 'tile-name' }, [h('bdi', { text: name })]));
     if (pip) {
         tile.title = t('call.swap');
         tile.addEventListener('click', () => {
@@ -689,8 +692,7 @@ function showOverlay() {
     cur.timer = setInterval(() => {
         if (!cur) return;
         const s = Math.floor((Date.now() - cur.startedAt) / 1000);
-        $('call-status').textContent = cur.peers.size === 0 ? t('call.calling')
-            : Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+        $('call-status').textContent = cur.peers.size === 0 ? t('call.calling') : fmtDur(s);
     }, 1000);
     updateChip();
 }

@@ -54,6 +54,12 @@ const BASELINE_REF = (() => {
 // to trace to. Adding a key here is a deliberate act — it is the only way to
 // bypass the check, so keep the reason honest.
 const NEW_SINCE_BASELINE = {
+    'app.admin.callsMissed': 'numbers that stand beside words instead of a middle dot (0.28.1)',
+    'app.admin.sizeFiles_one': 'numbers that stand beside words instead of a middle dot (0.28.1)',
+    'app.admin.sizeFiles_other': 'numbers that stand beside words instead of a middle dot (0.28.1)',
+    'app.separator': 'between a group and a time (0.28.1)',
+    'app.profile.discard': 'questions in a window of the app\'s own, with named buttons (0.28.1)',
+    'chat.del_ask': 'questions in a window of the app\'s own, with named buttons (0.28.1)',
     'push.mark_read': 'notifications with faces, photos, Reply and Mark as read (0.27.0)',
     'push.reply_hint': 'notifications with faces, photos, Reply and Mark as read (0.27.0)',
     'app.install.title': 'install by device: the Windows or Android app, else the web app (0.26.0)',
@@ -332,7 +338,7 @@ for (const lang of ['fa']) {
     const extra = Object.keys(other).filter((k) => !(k in dict));
     const slotBad = Object.keys(dict).filter((k) => k in other && slotsOf(dict[k]) !== slotsOf(other[k]))
         .map((k) => k + ' en{' + slotsOf(dict[k]) + '} ' + lang + '{' + slotsOf(other[k]) + '}');
-    // Persian uses ک U+06A9 and ی U+06CC; the Arabic ك U+0643 / ي U+064A look
+    // Farsi uses ک U+06A9 and ی U+06CC; the Arabic ك U+0643 / ي U+064A look
     // almost identical but break search, sorting and some fonts.
     const arabicForms = Object.entries(other).filter(([, v]) => /[كية]/.test(v)).map(([k]) => k);
 
@@ -341,8 +347,42 @@ for (const lang of ['fa']) {
     if (extra.length) bad(lang + '.js has no keys English lacks', extra.join(', '));
     if (slotBad.length) bad(lang + '.js preserves every slot', slotBad.join('\n        '));
     else ok(lang + '.js preserves every {slot}');
-    if (arabicForms.length) bad(lang + '.js uses Persian letter forms', 'Arabic ك/ي/ة in: ' + arabicForms.join(', '));
-    else ok(lang + '.js uses Persian ک/ی throughout');
+    if (arabicForms.length) bad(lang + '.js uses Farsi letter forms', 'Arabic ك/ي/ة in: ' + arabicForms.join(', '));
+    else ok(lang + '.js uses Farsi ک/ی throughout');
+}
+
+/* 2c — direction. A notification, and a box with dir="auto", run the way of the
+   first letter in them. A text that begins with somebody's name would turn
+   around whenever that name is in the other script, and a Farsi text that begins
+   with a Latin word always would. Such a text starts with its own language's
+   mark. Letters between isolates do not count, and a text without a letter of
+   its own has no direction to keep, except the "name: " in front of a message. */
+const OWN = { en: { mark: '\u200e', letter: /[A-Za-z]/ }, fa: { mark: '\u200f', letter: /[\u0600-\u06ff]/ } };
+const unmarked = (lang, texts) => Object.entries(texts).filter(([key, val]) => {
+    const text = val.replace(/[\u2066-\u2068][^\u2069]*\u2069/g, '');
+    const [first] = text.replace(/\{(?!(?:name|names|actor)\})\w+\}/g, '').match(/\{\w+\}|\p{L}/u) || [''];
+    const turns = first.startsWith('{') || (lang === 'fa' && /[A-Za-z]/.test(first));
+    const own = OWN[lang].letter.test(text.replace(/\{\w+\}/g, '')) || key === 'app.preview.prefixName';
+    return turns && own && !val.startsWith(OWN[lang].mark);
+}).map(([key]) => key);
+
+// 2d — the middle dot looks like the Farsi zero, so it keeps away from numbers.
+{
+    const theirs = '(?:name|names|title|username|brand|label|caption)';
+    const beside = new RegExp(`\\{(?!${theirs}\\})\\w+\\}\\s*·|·\\s*\\{(?!${theirs}\\})\\w+\\}|[0-9۰-۹]\\s*·|·\\s*[0-9۰-۹]`);
+    const dots = Object.entries(parseDict('public/js/i18n/fa.js')).filter(([, v]) => beside.test(v)).map(([k]) => k);
+    if (dots.length) bad('fa.js has no middle dot beside a number', dots.join(', '));
+    else ok('fa.js has no middle dot beside a number');
+}
+
+for (const [file, lang, texts] of [
+    ['en.js', 'en', dict],
+    ['fa.js', 'fa', parseDict('public/js/i18n/fa.js')],
+    ['the Windows app\'s Farsi', 'fa', require(process.cwd() + '/apps/desktop/strings.js').STRINGS.fa],
+]) {
+    const missing = unmarked(lang, texts);
+    if (missing.length) bad(file + ' keeps its direction around a name', 'no mark in front of: ' + missing.join(', '));
+    else ok(file + ' keeps its direction around a name');
 }
 
 /* 3 — no t() at module scope */

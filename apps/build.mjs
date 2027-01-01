@@ -157,7 +157,7 @@ function init(dir, opts) {
     fs.mkdirSync(dir, { recursive: true });
     const instFile = path.join(dir, 'instance.json');
     if (fs.existsSync(instFile) && !opts.force) {
-        console.log(`• ${instFile} already exists — left as it is.`);
+        console.log(`• ${instFile} already exists and stays as it is.`);
     } else {
         const url = normalizeUrl(opts.url);
         if (!url) fail('--url must be the https:// address the app is served at.');
@@ -168,7 +168,7 @@ function init(dir, opts) {
 
     const sigFile = path.join(dir, 'signing.json');
     if (fs.existsSync(sigFile)) {
-        console.log(`• ${sigFile} already exists — the key is never replaced.`);
+        console.log(`• ${sigFile} already exists. The key is never replaced.`);
     } else {
         const inst = loadInstance(dir);
         const keystore = path.join(dir, 'android-release.jks');
@@ -199,8 +199,8 @@ function assetlinks(dir) {
     const u = new URL(inst.url);
     const fingerprint = links[0].target.sha256_cert_fingerprints[0];
     console.log(`
-• Android only runs the app full screen — no browser bar, its own notifications —
-  once ${u.origin}/.well-known/assetlinks.json vouches for it
+• Android only runs the app full screen, without a browser bar and with its own
+  notifications, once ${u.origin}/.well-known/assetlinks.json vouches for it
   (status 200, application/json, no redirect). Either:
 
   a) let ConnectWell serve it: add to the server's .env and restart,

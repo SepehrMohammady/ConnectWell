@@ -20,8 +20,9 @@
 
 const { contextBridge, ipcRenderer } = require('electron');
 
-// The red count on the taskbar button. Drawn here because the main process has
-// no canvas; 32 px so it stays sharp on high-density screens.
+// The red count on the taskbar button, in the digits of the page's language. Drawn
+// here because the main process has no canvas; 32 px so it stays sharp on
+// high-density screens.
 function badge(n) {
     if (!(n > 0)) return null;
     const c = document.createElement('canvas');
@@ -31,7 +32,8 @@ function badge(n) {
     g.beginPath();
     g.arc(16, 16, 16, 0, Math.PI * 2);
     g.fill();
-    const text = n > 9 ? '9+' : String(n);
+    const digit = (v) => v.toLocaleString(document.documentElement.lang || 'en');
+    const text = n > 9 ? digit(9) + '+' : digit(n);
     g.fillStyle = '#ffffff';
     g.font = `bold ${text.length > 1 ? 17 : 21}px "Segoe UI", sans-serif`;
     g.textAlign = 'center';

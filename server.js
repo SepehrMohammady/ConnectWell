@@ -148,7 +148,7 @@ if (config.STORAGE_SWEEP_MS > 0) {
     };
     setTimeout(run, 30_000).unref();
     setInterval(run, config.STORAGE_SWEEP_MS).unref();
-    console.log('storage: retention active — '
+    console.log('storage: retention active: '
         + `${config.FILE_RETENTION_DAYS} day age limit, `
         + `backstop ${Math.round(config.STORAGE_HIGH_BYTES / 1024 ** 3)}→`
         + `${Math.round(config.STORAGE_LOW_BYTES / 1024 ** 3)} GB, `

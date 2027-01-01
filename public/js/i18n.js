@@ -25,6 +25,14 @@ export const locale = (window.cwLang && window.cwLang.locale) || 'en';
 
 const DICT = DICTS[LANG] || en;
 
+// A number in the language's own digits: 12 in English, ۱۲ in Farsi. Without a
+// thousands separator, because a slot can hold a year.
+const plain = new Intl.NumberFormat(locale, { useGrouping: false });
+export const num = (n) => plain.format(n);
+
+// The digits inside a text that is not a number itself, such as a version.
+export const digits = (text) => String(text).replace(/\d/g, (d) => num(Number(d)));
+
 function lookup(key) {
     // Chain: chosen language -> English -> a visible marker. Never undefined and
     // never '' — h() silently drops an undefined prop, which would strip the
@@ -46,7 +54,8 @@ export function has(key) {
 }
 
 // t('a.key') or t('a.key', { name: 'Sam' }); with a numeric `n`, a key may
-// branch via the _one / _other suffixes.
+// branch via the _one / _other suffixes. A number in a slot takes the language's
+// digits; a string goes in as it is.
 export function t(key, vars) {
     let k = key;
     if (vars && typeof vars.n === 'number') {
@@ -55,9 +64,11 @@ export function t(key, vars) {
     }
     const raw = lookup(k);
     if (!vars) return raw;
-    return raw.replace(/\{(\w+)\}/g, (m, name) => (
-        Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : m
-    ));
+    return raw.replace(/\{(\w+)\}/g, (m, name) => {
+        if (!Object.prototype.hasOwnProperty.call(vars, name)) return m;
+        const v = vars[name];
+        return typeof v === 'number' ? num(v) : String(v);
+    });
 }
 
 // Translate the markup that ships in index.html. Values are always written via

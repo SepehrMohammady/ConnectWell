@@ -343,10 +343,7 @@ body { height: 100dvh; display: flex; flex-direction: column; }
 .conv-item.active { background: var(--panel-3); }
 .conv-mid { flex: 1; min-width: 0; }
 .conv-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.conv-prev {
-    color: var(--muted); font-size: .84rem;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
+.conv-prev { color: var(--muted); font-size: .84rem; white-space: nowrap; }
 .conv-side { display: flex; flex-direction: column; align-items: flex-end; gap: .25rem; flex: none; }
 .conv-time { color: var(--muted); font-size: .72rem; }
 .conv-unread {
@@ -355,6 +352,20 @@ body { height: 100dvh; display: flex; flex-direction: column; }
     font-size: .72rem; font-weight: 700; line-height: 19px;
     border-radius: 999px; text-align: center;
 }
+
+/* People write in either direction, whatever the app's language. A box that holds
+   only a name or their words has dir="auto": the text runs its own way and is cut
+   at its own end, and the box stays on the language's side. */
+.conv-name, .u-name, .a-snippet, .fc-name, #chat-title, #ring-title {
+    text-align: -webkit-match-parent; text-align: match-parent;
+}
+/* A line that mixes our words with theirs (piecesEl in js/app.js): one box each,
+   with a space's width between them. Theirs give way first when the line is too
+   long, and what comes before the last one leaves room for it. */
+.pieces { display: flex; gap: .28em; overflow: hidden; }
+.pieces > * { overflow: hidden; text-overflow: ellipsis; }
+.pieces > [dir] { flex-shrink: 1000; }
+.pieces > :not([dir], :last-child) { flex: none; max-width: 60%; }
 
 /* ---------------- chat pane ---------------- */
 
@@ -617,6 +628,8 @@ body { height: 100dvh; display: flex; flex-direction: column; }
     padding: .6rem 1rem; max-height: 130px;
     line-height: 1.4;
 }
+/* Empty, the box shows our own word, which belongs on the language's side. */
+[dir="rtl"] #composer-input:placeholder-shown { direction: rtl; }
 
 .rec-bar {
     display: flex; align-items: center; gap: .7rem;
@@ -1026,6 +1039,19 @@ body { height: 100dvh; display: flex; flex-direction: column; }
 
 /* A destructive icon button warns on hover rather than all the time. */
 @media (hover: hover) { .icon-btn.danger-icon:hover { color: var(--danger); background: var(--danger-tint); } }
+
+/* ---------------- a question ----------------
+   ask() in js/core.js: above everything, an open window of the app included. The
+   dialog itself has no padding, so a click on it is a click beside the box. */
+.ask {
+    width: calc(100% - 2.4rem); max-width: 360px; margin: auto; padding: 0;
+    background: var(--panel); color: var(--text);
+    border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow);
+}
+.ask::backdrop { background: rgba(0, 0, 0, .5); }
+.ask-in { padding: 1.3rem; }
+.ask p { line-height: 1.5; overflow-wrap: anywhere; }
+.ask-row { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-top: 1.2rem; }
 
 /* ---------------- installing the app ---------------- */
 a.btn { text-decoration: none; }

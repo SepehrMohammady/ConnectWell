@@ -306,7 +306,7 @@ function createTray() {
 function refreshTray() {
     if (!tray) return;
     tray.setImage(trayImage());
-    tray.setToolTip(unread > 0 ? `${APP_NAME} — ${S('unread', { n: unread })}` : APP_NAME);
+    tray.setToolTip(unread > 0 ? S('trayUnread', { n: unread }) : APP_NAME);
     tray.setContextMenu(Menu.buildFromTemplate([
         { label: S('open'), click: showWindow },
         { type: 'separator' },

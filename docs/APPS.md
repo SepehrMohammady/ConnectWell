@@ -177,9 +177,12 @@ rule that protects `.git`), keep it: an exact-match location wins over it.
 **Or publish the file yourself:** `dist/assetlinks.json` from the build, placed
 so that the address above serves it.
 
-Both are lists: during a rename, list the old and new ids; if you publish on
-Google Play with Play App Signing, add the fingerprint Play shows you
-(Setup → App signing) beside your own.
+Both are lists. During a rename, list the old and new ids. If you publish on
+Google Play, Google signs the app with keys of its own. For a new app there are
+three: one for phones up to Android 16, and two for Android 17 and newer. Add
+the SHA-256 fingerprint of each one beside your own; Play Console shows them on
+its "Play app signing" page. If one is missing, the app keeps the browser bar on
+the phones that check that key.
 
 Check it with Google's tool:
 `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://chat.example.com&relation=delegate_permission/common.handle_all_urls`

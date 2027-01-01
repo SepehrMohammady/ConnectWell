@@ -5,6 +5,7 @@ import { makeAvatar } from './avatar.js';
 import {
     S, $, h, bus, net, toast, popSound, ringStop, avatarEl, userName, convTitle, convOther,
     fmtListTime, fmtSize, userAvatar, userById, convAvatarSrc, closeControl, svgIcon,
+    ask, handle, isolate,
 } from './core.js';
 import {
     initChat, openConv, closeConv, renderHeader, onMsgNew, onMsgDeleted, onTyping, markRead, reconcileActive,
@@ -14,7 +15,7 @@ import {
 import {
     initCalls, onCallState, onCallRing, onCallDeclined, onCallEnded, onRtc, updateChip, joinCall,
 } from './calls.js';
-import { t, applyStatic } from './i18n.js';
+import { t, applyStatic, num, digits } from './i18n.js';
 import { ecoOn, setEco } from './eco.js';
 import { BACKGROUNDS, chatBg, setChatBg } from './bg.js';
 import { initInstall, setApps } from './install.js';
@@ -76,7 +77,7 @@ async function initFooter() {
     // move the year and the version around each other. The brand is passed in as
     // a slot so it never enters a dictionary — it belongs to whoever runs this
     // instance and comes from their own config.
-    const vars = { version, year: new Date().getFullYear(), brand };
+    const vars = { version: digits(version), year: new Date().getFullYear(), brand };
     const label = version ? t('app.footer.copyrightVersion', vars) : t('app.footer.copyright', vars);
     for (const el of document.querySelectorAll('.app-foot')) el.textContent = label;
 }
@@ -226,11 +227,13 @@ const messageLabels = () => ({
 
 let activityUnseen = 0;
 
+const badgeCount = (n) => (n > 99 ? num(99) + '+' : num(n));
+
 function paintActivityBadge() {
     const b = $('activity-badge');
     if (!b) return;
     b.hidden = activityUnseen === 0;
-    b.textContent = activityUnseen > 99 ? '99+' : String(activityUnseen);
+    b.textContent = badgeCount(activityUnseen);
 }
 
 // One line describing what happened, in the viewer's language.
@@ -281,13 +284,15 @@ function activityModal() {
             const actor = S.users.get(item.actorId);
             row.append(avatarEl(userName(item.actorId), { src: userAvatar(actor) }));
             const mid = h('div', { class: 'u-mid' }, [
-                h('div', { class: 'u-name', text: userName(item.actorId) }),
+                h('div', { class: 'u-name', dir: 'auto', text: userName(item.actorId) }),
                 h('div', { class: 'a-what', text: activityLabel(item) }),
             ]);
             const snippet = activitySnippet(item);
-            if (snippet) mid.append(h('div', { class: 'a-snippet', text: snippet }));
-            mid.append(h('div', { class: 'a-sub', text:
-                (conv?.type === 'group' ? convTitle(conv) + ' · ' : '') + fmtListTime(item.createdAt) }));
+            if (snippet) mid.append(h('div', { class: 'a-snippet', dir: 'auto', text: snippet }));
+            mid.append(h('div', { class: 'a-sub' }, [
+                ...(conv?.type === 'group' ? [h('bdi', { text: convTitle(conv) }), t('app.separator')] : []),
+                fmtListTime(item.createdAt),
+            ]));
             row.append(mid);
             if (!item.seenAt) row.append(h('span', { class: 'a-dot', 'aria-hidden': 'true' }));
             list.append(row);
@@ -524,7 +529,7 @@ const EVENTS = {
             notifyLocal({
                 kind: 'msg', tag: 'cw-conv-' + conv.id,
                 title: conv.type === 'group' ? convTitle(conv) : userName(m.senderId),
-                body: previewText(conv),
+                body: previewLine(conv),
                 intent: { conv: conv.id },
                 from: noticePerson(m.senderId),
                 group: conv.type === 'group' ? convAvatarSrc(conv) : null,
@@ -688,8 +693,8 @@ function renderMe() {
     el.title = t('app.sidebar.meTitle');
     el.append(avatarEl(S.me.displayName, { online: true, src: userAvatar(S.me), zoom: true }));
     el.append(h('div', {}, [
-        h('div', { text: S.me.displayName }),
-        h('div', { class: 'uname', text: '@' + S.me.username }),
+        h('div', {}, [h('bdi', { text: S.me.displayName })]),
+        h('div', { class: 'uname' }, [handle(S.me.username)]),
     ]));
     $('btn-admin').hidden = S.me.role !== 'admin';
 }
@@ -706,41 +711,62 @@ function previewLabel(m) {
     }
 }
 
-function previewText(conv) {
+/* A line that mixes our words with people's, in pieces. Each piece becomes a box
+   of its own (.pieces in app.css), because people write in either direction,
+   whatever the app's language: in one box the first letter would decide for the
+   whole line, and a long message in the other direction would show its end
+   instead of its beginning.
+
+   A piece is { text } for our words and typed(text) for somebody's: a message, a
+   caption, a name. The dictionary decides the order, so pieces() cuts its text at
+   the slots; a slot takes one piece or several. */
+const typed = (text) => ({ text: text || '', typed: true });
+
+function pieces(key, slots) {
+    return t(key).split(/\{(\w+)\}/).flatMap((s, i) => (i % 2 ? slots[s] : s ? { text: s } : []));
+}
+
+function piecesEl(cls, parts) {
+    // A space or a direction mark between two slots needs no box.
+    return h('div', { class: cls + ' pieces' }, parts.filter((p) => /[^\s\u200e\u200f]/.test(p.text))
+        .map((p) => h('span', { dir: p.typed ? 'auto' : null, text: p.text })));
+}
+
+// The last message of a conversation, for the list.
+function previewPieces(conv) {
     const m = conv.lastMessage;
-    if (!m) return conv.type === 'group' ? t('app.preview.groupCreated') : t('app.preview.sayHello');
     // Only a removal that left a marker in the thread is worth naming. Anything
     // else falls through to the conversation's own empty state rather than a
     // blank row, which is what a not-yet-replaced preview would otherwise be.
-    if (m.deleted && !m.tombstone) {
-        return conv.type === 'group' ? t('app.preview.groupCreated') : t('app.preview.sayHello');
+    if (!m || (m.deleted && !m.tombstone)) {
+        return [{ text: conv.type === 'group' ? t('app.preview.groupCreated') : t('app.preview.sayHello') }];
     }
-    if (m.deleted) return t('app.preview.messageDeleted');
-    // The speaker prefix is one key with a {name} slot, so a translator controls
-    // the separator and can put the name where the language wants it. The message
-    // body is user content and is never translated, so it stays a separate append.
-    const who = m.senderId === S.me.id
-        ? t('app.preview.prefixYou')
-        : (conv.type === 'group' ? t('app.preview.prefixName', { name: userName(m.senderId).split(' ')[0] }) : '');
+    if (m.deleted) return [{ text: t('app.preview.messageDeleted') }];
+    // Same resolution as the bubble, so the sidebar cannot disagree with the
+    // thread about what a system event says.
+    if (m.type === 'system') return [{ text: sysText(m) }];
+
+    const who = [];
+    if (m.senderId === S.me.id) who.push({ text: t('app.preview.prefixYou') });
+    else if (conv.type === 'group') {
+        who.push({ text: t('app.preview.prefixName', { name: userName(m.senderId).split(' ')[0] }) });
+    }
+    if (m.type === 'text') return [...who, typed(m.content)];
     // Otherwise the sidebar advertises "📷 Photo" for a thread whose bubble
     // already reads "Removed to free space".
-    if (m.purged) return who + t('app.preview.fileRemoved');
+    if (m.purged) return [...who, { text: t('app.preview.fileRemoved') }];
+    const label = m.type === 'document' && m.fileName
+        ? pieces('app.preview.file', { name: typed(m.fileName) }) : [{ text: previewLabel(m) }];
     // A captioned file reads better as its caption than as "📷 Photo".
-    if (m.type !== 'text' && m.type !== 'system' && m.content) {
-        return who + t('app.preview.withCaption', { label: previewLabel(m), caption: m.content });
-    }
-    switch (m.type) {
-        case 'text': return who + (m.content || '');
-        case 'image': return who + t('app.preview.image');
-        case 'video': return who + t('app.preview.video');
-        case 'videomsg': return who + t('app.preview.videomsg');
-        case 'audio': return who + t('app.preview.audio');
-        case 'voice': return who + t('app.preview.voice');
-        // Same resolution as the bubble, so the sidebar cannot disagree with the
-        // thread about what a system event says.
-        case 'system': return sysText(m);
-        default: return who + t('app.preview.file', { name: m.fileName || t('app.preview.fileFallback') });
-    }
+    return [...who, ...(m.content
+        ? pieces('app.preview.withCaption', { label, caption: typed(m.content) }) : label)];
+}
+
+// The same as one text, for a notification. It has no boxes, so people's words
+// stand in an isolate behind ours.
+function previewLine(conv) {
+    const parts = previewPieces(conv);
+    return parts.map((p) => (p.typed && parts.length > 1 ? isolate(p.text) : p.text)).join('');
 }
 
 export function renderConvList() {
@@ -762,13 +788,13 @@ export function renderConvList() {
             src: convAvatarSrc(conv),
         }));
         item.append(h('div', { class: 'conv-mid' }, [
-            h('div', { class: 'conv-name', text: title }),
-            h('div', { class: 'conv-prev', text: previewText(conv) }),
+            h('div', { class: 'conv-name', dir: 'auto', text: title }),
+            piecesEl('conv-prev', previewPieces(conv)),
         ]));
         const side = h('div', { class: 'conv-side' });
         const ts = conv.lastMessage?.createdAt || conv.createdAt;
         side.append(h('div', { class: 'conv-time', text: fmtListTime(ts) }));
-        if (conv.unread > 0) side.append(h('div', { class: 'conv-unread', text: conv.unread > 99 ? '99+' : String(conv.unread) }));
+        if (conv.unread > 0) side.append(h('div', { class: 'conv-unread', text: badgeCount(conv.unread) }));
         item.append(side);
         list.append(item);
     }
@@ -784,13 +810,13 @@ bus.on('conv-opened', (convId) => closeNotifications('cw-conv-' + convId));
 function updateTitle() {
     let total = 0;
     for (const c of S.convs.values()) total += c.unread || 0;
-    document.title = (total > 0 ? `(${total}) ` : '') + 'ConnectWell';
+    document.title = (total > 0 ? `(${num(total)}) ` : '') + 'ConnectWell';
     setUnread(total);
 }
 
 function renderAdminBadge() {
     const b = $('admin-badge');
-    if (S.pendingCount > 0) { b.textContent = String(S.pendingCount); b.hidden = false; }
+    if (S.pendingCount > 0) { b.textContent = num(S.pendingCount); b.hidden = false; }
     else b.hidden = true;
 }
 
@@ -798,7 +824,8 @@ function renderAdminBadge() {
 
 // `build(modal, close, setGuard)`. A modal holding unsaved edits passes a guard,
 // asked before ✕, Escape or the backdrop close it; `close` itself always closes
-// (after saving, for instance).
+// (after saving, for instance). The guard may take its time (leaveUnsaved does),
+// and by then another modal can stand in this one's place.
 function openModal(build) {
     const root = $('modal-root');
     root.textContent = '';
@@ -810,10 +837,14 @@ function openModal(build) {
     let detach = () => { };
     let guard = null;
     const close = () => { root.hidden = true; root.textContent = ''; detach(); };
-    const tryClose = () => { if (!guard || guard()) close(); };
+    const tryClose = async () => { if ((!guard || await guard()) && modal.isConnected) close(); };
     detach = closeControl(modal, tryClose, t('app.close'));
     root.onclick = (e) => { if (e.target === root) tryClose(); };
     build(modal, close, (fn) => { guard = fn; });
+}
+
+function leaveUnsaved() {
+    return ask(t('app.profile.unsaved'), t('app.profile.discard'), { danger: true });
 }
 
 const CHECK_SVG = 'M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z';
@@ -847,8 +878,8 @@ function userRowBtn(u, onclick) {
     const row = h('button', { class: 'user-row', type: 'button', onclick });
     row.append(avatarEl(u.displayName, { online: S.online.has(u.id), src: userAvatar(u) }));
     row.append(h('div', { class: 'u-mid' }, [
-        h('div', { class: 'u-name', text: u.displayName }),
-        h('div', { class: 'u-sub', text: '@' + u.username }),
+        h('div', { class: 'u-name', dir: 'auto', text: u.displayName }),
+        h('div', { class: 'u-sub' }, [handle(u.username)]),
     ]));
     return row;
 }
@@ -994,7 +1025,7 @@ function newGroupModal() {
                     class: 'chip', type: 'button', title: t('chat.reply_cancel'),
                     onclick: () => { picked.delete(u.id); paintChosen(); },
                 });
-                chip.append(h('span', { text: u.displayName }), h('span', { class: 'chip-x', text: '✕' }));
+                chip.append(h('bdi', { text: u.displayName }), h('span', { class: 'chip-x', text: '✕' }));
                 chosen.append(chip);
             }
         };
@@ -1010,8 +1041,8 @@ function newGroupModal() {
                     paintChosen();
                 });
                 row.append(cb, avatarEl(u.displayName, { src: userAvatar(u) }), h('div', { class: 'u-mid' }, [
-                    h('div', { class: 'u-name', text: u.displayName }),
-                    h('div', { class: 'u-sub', text: '@' + u.username }),
+                    h('div', { class: 'u-name', dir: 'auto', text: u.displayName }),
+                    h('div', { class: 'u-sub' }, [handle(u.username)]),
                 ]));
                 list.append(row);
             }
@@ -1051,7 +1082,7 @@ function convInfoModal() {
                 online: other ? S.online.has(other.id) : false, src: userAvatar(other),
             }));
             row.append(h('div', { class: 'u-mid' }, [
-                h('div', { class: 'u-name', text: other?.displayName || t('app.convInfo.formerMember') }),
+                h('div', { class: 'u-name', dir: 'auto', text: other?.displayName || t('app.convInfo.formerMember') }),
                 // The handle and its status suffix are one key: the '@' and the '·'
                 // are punctuation a translator owns. The username itself is a slot.
                 h('div', {
@@ -1069,8 +1100,8 @@ function convInfoModal() {
         // Same rule the server enforces: the photo and the name are the group's
         // identity, so they follow the creator-or-admin rule, and save together.
         const saveBtn = mayManage ? saveControl(modal, t('app.profile.save')) : null;
-        const title = h('h3', { text: conv.name });
-        modal.append(title);
+        const title = h('bdi', { text: conv.name });
+        modal.append(h('h3', {}, [title]));
         // Anything that leaves this modal for another asks first while there
         // are edits waiting for the ✓.
         let unsaved = () => false;
@@ -1112,7 +1143,7 @@ function convInfoModal() {
             name.addEventListener('input', refresh);
             name.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveBtn.click(); });
             unsaved = dirty;
-            setGuard(() => !dirty() || confirm(t('app.profile.unsaved')));
+            setGuard(() => !dirty() || leaveUnsaved());
 
             // The name beside the photo: the two are the group's identity.
             modal.append(h('div', { class: 'profile-head group-head' }, [picker.el, name]));
@@ -1123,8 +1154,8 @@ function convInfoModal() {
         const count = h('p', { class: 'muted', text: t('app.convInfo.memberCount', { n: conv.members.length }) });
         modal.append(h('div', { class: 'members-head' }, [
             count,
-            iconButton(PERSON_ADD_SVG, t('app.convInfo.addMember'), () => {
-                if (unsaved() && !confirm(t('app.profile.unsaved'))) return;
+            iconButton(PERSON_ADD_SVG, t('app.convInfo.addMember'), async () => {
+                if (unsaved() && !await leaveUnsaved()) return;
                 addMemberModal(conv);
             }),
         ]));
@@ -1138,8 +1169,9 @@ function convInfoModal() {
             // after it, so the '·' and the word order belong to the translator.
             const who = u?.displayName || t('app.convInfo.formerMember');
             row.append(h('div', { class: 'u-mid' }, [
-                h('div', { class: 'u-name', text: uid === conv.createdBy ? t('app.convInfo.creator', { name: who }) : who }),
-                h('div', { class: 'u-sub', text: u ? '@' + u.username : '' }),
+                piecesEl('u-name', uid === conv.createdBy
+                    ? pieces('app.convInfo.creator', { name: typed(who) }) : [typed(who)]),
+                h('div', { class: 'u-sub' }, u ? [handle(u.username)] : []),
             ]));
             if (mayManage && uid !== S.me.id) {
                 // A bare icon is easier to hit by accident than a labelled button,
@@ -1147,7 +1179,8 @@ function convInfoModal() {
                 // The modal stays open, so several can go in a row and an edit
                 // waiting for the ✓ is not thrown away.
                 row.append(iconButton(PERSON_REMOVE_SVG, t('app.convInfo.removeMember'), async () => {
-                    if (!confirm(t('app.convInfo.removeConfirm', { name: who }))) return;
+                    if (!await ask(t('app.convInfo.removeConfirm', { name: who }),
+                        t('app.convInfo.removeMember'), { danger: true })) return;
                     try {
                         await api('api/conversations/' + conv.id + '/members/' + uid, { method: 'DELETE' });
                         row.remove();
@@ -1165,7 +1198,7 @@ function convInfoModal() {
         r2.append(h('button', {
             class: 'btn small danger', type: 'button', text: t('app.convInfo.leaveGroup'),
             onclick: async () => {
-                if (!confirm(t('app.convInfo.leaveConfirm'))) return;
+                if (!await ask(t('app.convInfo.leaveConfirm'), t('app.convInfo.leaveGroup'), { danger: true })) return;
                 try { await api('api/conversations/' + conv.id + '/members/' + S.me.id, { method: 'DELETE' }); close(); }
                 catch (e) { toast(e.message); }
             },
@@ -1203,8 +1236,8 @@ function languageSeg(notify) {
     const paint = () => {
         const cur = window.cwLang ? window.cwLang.preference() : 'device';
         seg.textContent = '';
-        // Each language is labelled in itself — a Persian speaker looking for
-        // Farsi should not have to read English to find it.
+        // Each language is labelled in itself: someone looking for Farsi should
+        // not have to read English to find it.
         for (const [value, key] of [
             ['device', 'app.lang.device'],
             ['en', 'app.lang.en'],
@@ -1345,7 +1378,7 @@ function profileModal() {
         picker = photoPicker({
             src: userAvatar(S.me), name: S.me.displayName, notify: sayId, onChange: refresh,
         });
-        const headName = h('div', { class: 'u-name', text: S.me.displayName });
+        const headName = h('div', { class: 'u-name', dir: 'auto', text: S.me.displayName });
 
         // Each half reports beside itself, and a wrong current password does
         // not hold back a new name, nor the other way round.
@@ -1383,11 +1416,11 @@ function profileModal() {
             input.addEventListener('input', refresh);
             input.addEventListener('keydown', (e) => { if (e.key === 'Enter') saveBtn.click(); });
         }
-        setGuard(() => !dirty() || confirm(t('app.profile.unsaved')));
+        setGuard(() => !dirty() || leaveUnsaved());
 
         modal.append(h('div', { class: 'profile-head' }, [
             picker.el,
-            h('div', {}, [headName, h('div', { class: 'u-sub', text: '@' + S.me.username })]),
+            h('div', {}, [headName, h('div', { class: 'u-sub' }, [handle(S.me.username)])]),
         ]));
 
         /* display name */
@@ -1529,17 +1562,20 @@ function renderServer(list, stats) {
         for (const [label, value, tone] of rows) {
             if (value === null || value === undefined) continue;
             box.append(h('div', { class: 'stat-k', text: label }));
-            box.append(h('div', { class: 'stat-v' + (tone ? ' ' + tone : ''), text: String(value) }));
+            box.append(h('div', {
+                class: 'stat-v' + (tone ? ' ' + tone : ''), text: typeof value === 'number' ? num(value) : value,
+            }));
         }
         list.append(box);
     };
 
     // Disk is the headline: it is the thing that actually runs out.
     const disk = storage.disk;
+    const sizeFiles = ({ bytes, files }) => t('app.admin.sizeFiles', { n: files, size: fmtSize(bytes) });
     section(t('app.admin.statStorage'), [
         [t('app.admin.statTotal'), fmtSize(storage.totalBytes)],
-        [t('app.admin.statUploads'), `${fmtSize(storage.uploads.bytes)} · ${storage.uploads.files}`],
-        [t('app.admin.statAvatars'), `${fmtSize(storage.avatars.bytes)} · ${storage.avatars.files}`],
+        [t('app.admin.statUploads'), sizeFiles(storage.uploads)],
+        [t('app.admin.statAvatars'), sizeFiles(storage.avatars)],
         [t('app.admin.statDatabase'), fmtSize(storage.database.bytes)],
         disk ? [t('app.admin.statDiskFree'), `${fmtSize(disk.free)} / ${fmtSize(disk.total)}`,
             disk.free < disk.total * 0.1 ? 'warn' : ''] : null,
@@ -1554,16 +1590,16 @@ function renderServer(list, stats) {
     ]);
 
     section(t('app.admin.statActivity'), [
-        [t('app.admin.statConversations'), `${activity.direct} + ${activity.groups}`],
+        [t('app.admin.statConversations'), `${num(activity.direct)} + ${num(activity.groups)}`],
         [t('app.admin.statMessages'), activity.messages],
         [t('app.admin.statToday'), activity.messagesDay],
         [t('app.admin.statWeek'), activity.messagesWeek],
         [t('app.admin.statFiles'), activity.files],
-        [t('app.admin.statCalls'), `${activity.calls} · ${activity.missedCalls}`],
+        [t('app.admin.statCalls'), t('app.admin.callsMissed', { n: activity.calls, missed: activity.missedCalls })],
     ]);
 
     section(t('app.admin.statServer'), [
-        [t('app.admin.statVersion'), server.version],
+        [t('app.admin.statVersion'), digits(server.version)],
         [t('app.admin.statUptime'), fmtUptime(server.uptimeSec)],
         [t('app.admin.statMemory'), fmtSize(server.memoryBytes)],
         [t('app.admin.statNode'), server.node],
@@ -1675,11 +1711,9 @@ async function adminModal() {
                 row.append(avatarEl(u.displayName, { src: userAvatar(u) }));
                 row.append(h('div', { class: 'u-mid' }, [
                     // One key wrapping the name rather than a glued ' · admin'.
-                    h('div', {
-                        class: 'u-name',
-                        text: u.role === 'admin' ? t('app.admin.roleAdmin', { name: u.displayName }) : u.displayName,
-                    }),
-                    h('div', { class: 'u-sub', text: '@' + u.username }),
+                    piecesEl('u-name', u.role === 'admin'
+                        ? pieces('app.admin.roleAdmin', { name: typed(u.displayName) }) : [typed(u.displayName)]),
+                    h('div', { class: 'u-sub' }, [handle(u.username)]),
                 ]));
                 const actions = h('div', { class: 'u-actions' });
                 // Role and password act on a person rather than on their approval
@@ -1692,9 +1726,10 @@ async function adminModal() {
                         text: t(u.role === 'admin' ? 'app.admin.demote' : 'app.admin.promote'),
                         onclick: async () => {
                             const nextRole = u.role === 'admin' ? 'member' : 'admin';
-                            if (!confirm(t(nextRole === 'admin'
-                                ? 'app.admin.promoteConfirm' : 'app.admin.demoteConfirm',
-                            { name: u.displayName }))) return;
+                            const up = nextRole === 'admin';
+                            if (!await ask(
+                                t(up ? 'app.admin.promoteConfirm' : 'app.admin.demoteConfirm', { name: u.displayName }),
+                                t(up ? 'app.admin.promote' : 'app.admin.demote'))) return;
                             try {
                                 await api(`api/admin/users/${u.id}/role`, {
                                     method: 'POST', body: { role: nextRole },
@@ -1724,7 +1759,8 @@ async function adminModal() {
                             // same as tidying away one already blocked, so it says
                             // what it will actually do before doing it.
                             onclick: async () => {
-                                if (!confirm(t('app.admin.deleteConfirm', { name: u.displayName }))) return;
+                                if (!await ask(t('app.admin.deleteConfirm', { name: u.displayName }),
+                                    t('app.admin.delete'), { danger: true })) return;
                                 try {
                                     await api(`api/admin/users/${u.id}`, { method: 'DELETE' });
                                     await refresh();

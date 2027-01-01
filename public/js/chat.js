@@ -1,12 +1,12 @@
 // Chat pane: message rendering, composer, uploads, voice & video messages.
 
 import { api, upload } from './api.js';
-import { t, has } from './i18n.js';
+import { t, has, num } from './i18n.js';
 import { ecoOn, shrinkImage } from './eco.js';
 import {
     S, $, h, bus, net, toast, avatarEl, userName, convTitle, convOther,
     fmtTime, fmtDay, sameDay, fmtSize, fmtDur, userById, userAvatar, convAvatarSrc,
-    closeControl, svgIcon,
+    closeControl, svgIcon, ask, handle,
 } from './core.js';
 
 const MIC_SVG = 'M12 14c1.7 0 3-1.3 3-3V5c0-1.7-1.3-3-3-3S9 3.3 9 5v6c0 1.7 1.3 3 3 3zm5.3-3c0 3-2.5 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.4 2.7 6.2 6 6.7V21h2v-3.3c3.3-.5 6-3.3 6-6.7h-1.7z';
@@ -143,21 +143,10 @@ export async function openConv(convId) {
     // had got to, then the end.
     const sep = unreadAt ? $('unread-sep') : null;
     if (sep) {
-        sep.scrollIntoView({ block: 'center' });
+        centreInThread(sep);
     } else if (store.scrollTop != null) {
-        const sc = $('msg-scroll');
-        const want = Math.min(store.scrollTop, Math.max(0, sc.scrollHeight - sc.clientHeight));
-        sc.scrollTop = want;
-        // Same reason scrollBottom re-pins: media that has not loaded yet would
-        // otherwise shift everything under the restored offset.
-        const again = () => {
-            if (S.activeConvId === convId && sc.isConnected) {
-                sc.scrollTop = Math.min(store.scrollTop, Math.max(0, sc.scrollHeight - sc.clientHeight));
-            }
-        };
-        requestAnimationFrame(again);
-        setTimeout(again, 120);
-        setTimeout(again, 400);
+        const want = store.scrollTop;
+        holdScroll((sc) => { sc.scrollTop = Math.min(want, Math.max(0, sc.scrollHeight - sc.clientHeight)); });
     } else {
         scrollBottom();
     }
@@ -195,7 +184,7 @@ export async function jumpToMessage(convId, messageId) {
     if (paged) renderAll(convId);
     const el = document.querySelector('#msg-list [data-mid="' + messageId + '"]');
     if (!el) return;   // deleted without a marker, or beyond the paging bound
-    el.scrollIntoView({ block: 'center' });
+    centreInThread(el);
     el.classList.add('flash');
     setTimeout(() => el.classList.remove('flash'), 2600);
 }
@@ -281,10 +270,10 @@ function renderAll(convId) {
 /* ---------------- message elements ---------------- */
 
 // Message text carries its OWN direction. The interface language decides the
-// layout, but a Persian message in an English interface still has to read
-// right-to-left — and an English message in a Persian one left-to-right. dir
-//="auto" resolves that per message from its first strong character, which is
-// exactly the rule a reader expects.
+// layout, but a Farsi message in an English interface still has to read
+// right-to-left, and an English message in a Farsi one left-to-right. dir="auto"
+// resolves that per message from its first strong character, which is exactly the
+// rule a reader expects.
 function msgTextEl(text) {
     const el = h('span', { class: 'msg-text', dir: 'auto' });
     el.append(linkify(text));
@@ -340,7 +329,7 @@ function purgedChip(m) {
     });
     chip.append(svgIcon(FILE_SVG));
     chip.append(h('div', {}, [
-        h('div', { class: 'fc-name', text: label }),
+        h('div', { class: 'fc-name', dir: 'auto', text: label }),
         h('div', {
             class: 'fc-size',
             text: m.fileSize
@@ -357,7 +346,7 @@ function fileChipEl(m, src, unplayable) {
     const a = h('a', { class: 'file-chip', href: src, download: m.fileName || 'file' });
     a.append(svgIcon(FILE_SVG));
     a.append(h('div', {}, [
-        h('div', { class: 'fc-name', text: m.fileName || 'file' }),
+        h('div', { class: 'fc-name', dir: 'auto', text: m.fileName || 'file' }),
         h('div', {
             class: 'fc-size',
             text: unplayable
@@ -463,16 +452,14 @@ function msgEl(m) {
     }
     const bubble = h('div', { class: 'bubble' + (m.deleted ? ' deleted' : '') });
     if (!mine && conv?.type === 'group') {
-        bubble.append(h('div', { class: 'sender', text: userName(m.senderId) }));
+        bubble.append(h('div', { class: 'sender' }, [h('bdi', { text: userName(m.senderId) })]));
     }
     // Original owner of a forwarded message, by unique username. Absent when the
     // forwarder forwarded their own message.
     if (!m.deleted && m.fwdFrom) {
-        // The username is isolated in a <bdi> so a Latin handle inside an RTL
-        // (Farsi) bubble does not reorder the '@' to the wrong side.
         const tag = h('div', { class: 'fwd-tag', title: t('chat.fwd_from', { username: m.fwdFrom }) });
         tag.append(document.createTextNode('↪ '));
-        tag.append(h('bdi', { text: '@' + m.fwdFrom }));
+        tag.append(handle(m.fwdFrom));
         bubble.append(tag);
     }
     if (m.deleted) {
@@ -500,7 +487,8 @@ function msgEl(m) {
                 // Once read, removing it takes the reader's agreement — so the
                 // prompt says which of the two is about to happen.
                 const asks = !!m.seen;
-                if (!confirm(asks ? t('chat.del_confirm_ask') : t('chat.del_confirm'))) return;
+                if (!await (asks ? ask(t('chat.del_confirm_ask'), t('chat.del_ask'))
+                    : ask(t('chat.del_confirm'), t('chat.del_title'), { danger: true }))) return;
                 if (asks) return requestDelete(m);
                 try { await api('api/messages/' + m.id, { method: 'DELETE' }); }
                 catch (e) {
@@ -541,12 +529,12 @@ function reactionsEl(m) {
         const mineR = r.userIds.includes(S.me.id);
         const chip = h('button', {
             class: 'react-chip' + (mineR ? ' mine' : '') + (ownMsg ? ' static' : ''), type: 'button',
-            title: r.userIds.map((id) => userName(id)).slice(0, 12).join(', '),
+            title: r.userIds.map((id) => userName(id)).slice(0, 12).join(t('call.eco_join')),
         });
         chip.append(h('span', { class: 'rc-emoji', text: r.emoji }));
         // In a direct chat only the other side can react, so the count is always
         // one — showing it would be noise. Groups keep the number.
-        if (!direct) chip.append(h('span', { class: 'rc-count', text: String(r.userIds.length) }));
+        if (!direct) chip.append(h('span', { class: 'rc-count', text: num(r.userIds.length) }));
         // The sender cannot react to their own message, so on own messages the
         // chips are display-only.
         if (!ownMsg) chip.addEventListener('click', () => toggleReaction(m, r.emoji));
@@ -649,11 +637,11 @@ function seenTickEl(m) {
         class: 'msg-tick' + (st.all || (!group && st.any) ? ' seen' : ''),
         // A single tick means delivered, a double means read — the convention
         // people already know from other messengers.
-        text: (st.any ? '✓✓' : '✓') + (group && st.total > 1 ? ' ' + st.count + '/' + st.total : ''),
+        text: (st.any ? '✓✓' : '✓') + (group && st.total > 1 ? ' ' + num(st.count) + '/' + num(st.total) : ''),
     });
     if (group && st.count) {
         const names = st.by.map((r) => userName(r.userId));
-        tick.title = t('chat.seen_by', { names: names.join(', ') });
+        tick.title = t('chat.seen_by', { names: names.join(t('call.eco_join')) });
     } else {
         tick.title = st.any ? t('chat.seen') : t('chat.sent');
     }
@@ -710,7 +698,7 @@ function replyQuoteEl(m) {
         q.disabled = true;
         return q;
     }
-    q.append(h('div', { class: 'reply-who', text: userName(src.senderId) }));
+    q.append(h('div', { class: 'reply-who' }, [h('bdi', { text: userName(src.senderId) })]));
     q.append(h('div', {
         class: 'reply-text', dir: 'auto',
         text: src.deleted ? t('chat.msg_deleted') : (src.content || previewLabelFor(src)),
@@ -857,7 +845,7 @@ function forwardModal(m) {
     for (const conv of convs) {
         const row = h('button', { class: 'user-row', type: 'button' });
         row.append(avatarEl(convTitle(conv), { group: conv.type === 'group', src: convAvatarSrc(conv) }));
-        row.append(h('div', { class: 'u-mid' }, [h('div', { class: 'u-name', text: convTitle(conv) })]));
+        row.append(h('div', { class: 'u-mid' }, [h('div', { class: 'u-name', dir: 'auto', text: convTitle(conv) })]));
         row.addEventListener('click', async () => {
             close();
             try {
@@ -1088,22 +1076,43 @@ function renderTyping() {
     const names = [...typingTimers.keys()].map(userName);
     const el = $('typing-line');
     if (names.length === 0) { el.hidden = true; return; }
-    el.textContent = t('chat.typing', { names: names.join(', '), n: names.length });
+    el.textContent = t('chat.typing', { names: names.join(t('call.eco_join')), n: names.length });
     el.hidden = false;
 }
 
 /* ---------------- scrolling / pagination ---------------- */
 
-// Pinned again after a beat: images, video posters and voice waveforms have no
-// height until they load, so a single assignment lands "at the bottom" of a
-// thread that then grows underneath and leaves the reader stranded mid-history.
-function scrollBottom() {
+// Puts the thread somewhere and holds it there for a beat: images, video posters
+// and voice waveforms have no height until they load, so a single assignment lands
+// "at the bottom" of a thread that then grows underneath and leaves the reader
+// stranded mid-history. Whatever moves the thread next takes over, a finger
+// included. Without that, the end of a conversation that has just opened pulled
+// every jump to a message back.
+let holding = 0;
+function holdScroll(place) {
     const sc = $('msg-scroll');
-    sc.scrollTop = sc.scrollHeight;
-    const again = () => { if (sc.isConnected) sc.scrollTop = sc.scrollHeight; };
+    const mine = ++holding;
+    const again = () => { if (mine === holding && sc.isConnected) place(sc); };
+    again();
     requestAnimationFrame(again);
     setTimeout(again, 120);
     setTimeout(again, 400);
+}
+const letGo = () => { holding++; };
+
+function scrollBottom() {
+    holdScroll((sc) => { sc.scrollTop = sc.scrollHeight; });
+}
+
+// Puts a message in the middle of the thread. scrollIntoView() would also scroll
+// whatever around the thread can move: in Edge's installed web app that was the
+// page itself, and the chat's header went out of sight.
+function centreInThread(el) {
+    holdScroll((sc) => {
+        if (!el.isConnected) return;   // drawn anew meanwhile
+        const box = sc.getBoundingClientRect(), at = el.getBoundingClientRect();
+        sc.scrollTop += (at.top + at.height / 2) - (box.top + box.height / 2);
+    });
 }
 
 /* Where the reader had got to in a conversation, so leaving and coming back
@@ -1137,6 +1146,7 @@ async function maybeLoadOlder() {
         store.list = fresh.concat(store.list).sort((a, b) => a.id - b.id);
         if (S.activeConvId === convId && fresh.length) {
             const prevHeight = sc.scrollHeight;
+            letGo();   // a place that is being held was counted from the old top
             renderAll(convId);
             sc.scrollTop = sc.scrollHeight - prevHeight + sc.scrollTop;
         }
@@ -1589,6 +1599,7 @@ async function startVoice() {
     $('composer').hidden = true;
     $('rec-bar').hidden = false;
     $('rec-label').textContent = t('chat.rec_voice');
+    $('rec-time').textContent = fmtDur(0);
     rec.timer = setInterval(() => { $('rec-time').textContent = fmtDur((Date.now() - rec.start) / 1000); }, 300);
 }
 
@@ -1603,7 +1614,7 @@ function stopVoice(send) {
         clearInterval(rec.timer);
         $('rec-bar').hidden = true;
         $('composer').hidden = false;
-        $('rec-time').textContent = '0:00';
+        $('rec-time').textContent = fmtDur(0);
         const r = rec; rec = null;
         if (send && duration >= 0.7 && blob.size > 0) {
             const ext = type.includes('mp4') ? 'm4a' : 'webm';
@@ -1674,7 +1685,7 @@ async function openVideoMsg() {
     $('videomsg-record').textContent = t('chat.vm_record');
     $('videomsg-send').hidden = true;
     $('videomsg-flip').hidden = true;
-    $('videomsg-time').textContent = '0:00';
+    $('videomsg-time').textContent = fmtDur(0);
     // Device count is only trustworthy once permission is granted, which the
     // getUserMedia above has just done. `mine` pins the answer to THIS session:
     // by the time enumeration settles the modal may have been cancelled and
@@ -1822,7 +1833,7 @@ function videoMsgRecordToggle() {
         vrec.recorder = null;
         $('videomsg-send').hidden = true;
         $('videomsg-record').textContent = t('chat.vm_record');
-        $('videomsg-time').textContent = '0:00';
+        $('videomsg-time').textContent = fmtDur(0);
         vmFlipVisible(true);
     }
     // Remaining case: stop() sent but onstop not yet fired. A click there must
@@ -1924,6 +1935,7 @@ export function initChat() {
 
     $('btn-back').addEventListener('click', closeConv);
     $('msg-scroll').addEventListener('scroll', maybeLoadOlder);
+    for (const ev of ['wheel', 'touchmove', 'pointerdown']) $('msg-scroll').addEventListener(ev, letGo, { passive: true });
     $('lightbox').addEventListener('click', closeLightbox);
 
     document.addEventListener('visibilitychange', () => {

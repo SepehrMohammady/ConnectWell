@@ -106,7 +106,7 @@ await step('lang.js resolves the language before first paint', async () => {
 let i18n;
 await step('i18n.js loads and exports its API', async () => {
     i18n = await load('public/js/i18n.js');
-    for (const fn of ['t', 'has', 'applyStatic']) {
+    for (const fn of ['t', 'has', 'applyStatic', 'num', 'digits']) {
         if (typeof i18n[fn] !== 'function') throw new Error(fn + ' is not exported');
     }
 });
@@ -130,6 +130,20 @@ await step('t() picks plural forms from n', async () => {
     if (one === many) throw new Error('singular and plural are identical: ' + one);
 });
 
+await step('numbers in a text take the digits of its language', async () => {
+    const want = (en, fa) => (LANG === 'fa' ? fa : en);
+    for (const [got, expected] of [
+        [i18n.t('chat.members', { n: 1200 }), want('1200 members', '۱۲۰۰ عضو')],
+        // A year is a number without a separator, and a version is a text.
+        [i18n.t('app.footer.copyright', { year: 2026, brand: 'SeMo Lab' }), want('© 2026 SeMo Lab', '© ۲۰۲۶ SeMo Lab')],
+        [i18n.digits('v0.28.1'), want('v0.28.1', 'v۰.۲۸.۱')],
+        // What people typed goes in as it is.
+        [i18n.t('app.preview.file', { name: 'plan 12.pdf' }), '📄 plan 12.pdf'],
+    ]) {
+        if (got !== expected) throw new Error('got ' + JSON.stringify(got) + ', expected ' + JSON.stringify(expected));
+    }
+});
+
 await step('a missing key never yields undefined or empty', async () => {
     const v = i18n.t('does.not.exist.at.all');
     if (v === undefined || v === '') throw new Error('got ' + JSON.stringify(v));
@@ -146,13 +160,13 @@ await step('dates and numbers follow the locale', async () => {
     const day = core.fmtDay(old);
     const size = core.fmtSize(2500000);
     const dur = core.fmtDur(65);
-    const persian = /[۰-۹]/;
+    const farsi = /[۰-۹]/;
     if (LANG === 'fa') {
-        if (!persian.test(day)) throw new Error('fmtDay has no Persian digits: ' + day);
-        if (!persian.test(size)) throw new Error('fmtSize has no Persian digits: ' + size);
-        if (!/^[۰-۹]+:[۰-۹]{2}$/.test(dur)) throw new Error('fmtDur not fully Persian: ' + dur);
+        if (!farsi.test(day)) throw new Error('fmtDay has no Farsi digits: ' + day);
+        if (!farsi.test(size)) throw new Error('fmtSize has no Farsi digits: ' + size);
+        if (!/^[۰-۹]+:[۰-۹]{2}$/.test(dur)) throw new Error('fmtDur not fully Farsi: ' + dur);
     } else {
-        if (persian.test(day + size + dur)) throw new Error('Persian digits leaked into English');
+        if (farsi.test(day + size + dur)) throw new Error('Farsi digits leaked into English');
         if (dur !== '1:05') throw new Error('fmtDur = ' + dur);
     }
     console.log('        fmtDay ' + day + '   fmtSize ' + size + '   fmtDur ' + dur);

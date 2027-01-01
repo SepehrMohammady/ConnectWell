@@ -68,7 +68,7 @@ export function svgIcon(d, cls) {
    renderConvList() every row, and constructing an Intl formatter per iteration is
    the one genuinely costly mistake available here.
 
-   For Farsi this produces the Iranian calendar and Persian digits (۱۲۳) with no
+   For Farsi this produces the Iranian calendar and Farsi digits (۱۲۳) with no
    special-casing: both follow from the locale tag. */
 const fmt = {
     time: new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }),
@@ -78,8 +78,8 @@ const fmt = {
     int: new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }),
     dec1: new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }),
     dec2: new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
-    // Pads using the locale's own zero, so a Persian duration reads ۰۵ rather
-    // than an ASCII 0 glued to a Persian 5.
+    // Pads using the locale's own zero, so a Farsi duration reads ۰۵ rather
+    // than an ASCII 0 glued to a Farsi 5.
     pad2: new Intl.NumberFormat(locale, { minimumIntegerDigits: 2, useGrouping: false }),
 };
 
@@ -130,7 +130,7 @@ export function fmtDur(sec) {
 /* ---------------- avatars ---------------- */
 
 export function initials(name) {
-    // Strip bidi controls and zero-width characters first: a Persian name may
+    // Strip bidi controls and zero-width characters first: a Farsi name may
     // legitimately contain them, and taking one as an "initial" renders a blank.
     const clean = String(name || '')
         // zero-width + bidi embedding/override/isolate controls
@@ -163,11 +163,14 @@ export function closeControl(modal, onClose, label = 'Close') {
     if (lastModalDetach) lastModalDetach();
     const onKey = (e) => {
         if (e.key !== 'Escape') return;
-        // The lightbox sits above the modal and owns Escape while it is open.
-        // Both listeners are on document in the capture phase, so stopPropagation
-        // cannot hold this one back — it has to stand down on its own.
+        // The lightbox and a question (ask, below) sit above the modal and own
+        // Escape while they are open. This listener is on document in the capture
+        // phase, so neither can hold it back: it has to stand down on its own.
         const lb = document.getElementById('lightbox');
-        if (lb && !lb.hidden) return;
+        if ((lb && !lb.hidden) || document.querySelector('dialog[open]')) return;
+        // onClose may ask first, and the browser would close that question again
+        // with this very key press.
+        e.preventDefault();
         e.stopPropagation();
         onClose();
     };
@@ -184,6 +187,43 @@ export function closeControl(modal, onClose, label = 'Close') {
     btn.append(h('span', { text: '✕' }));
     modal.append(btn);
     return detach;
+}
+
+/* A question that needs a yes before something happens: `if (await ask(...))`.
+   `yes` says what will happen ("Remove"), and `danger` marks what cannot be
+   undone. Cancel, Escape and a click beside the box all mean no.
+
+   The browser's confirm() can't do this job. It goes by the first letter it meets,
+   so a Latin name at the start turns a Farsi question around; in the Windows app
+   it always runs left to right; and it never follows the theme. */
+export function ask(text, yes, { danger = false } = {}) {
+    return new Promise((resolve) => {
+        // The safe answer comes first, which gives it the focus: a stray Enter
+        // changes nothing.
+        const no = h('button', { class: 'btn small ghost', type: 'button', text: t('app.newGroup.cancel') });
+        const go = h('button', { class: 'btn small' + (danger ? ' danger' : ''), type: 'button', text: yes });
+        const box = h('dialog', { class: 'ask', role: 'alertdialog', 'aria-labelledby': 'ask-text' }, [
+            h('div', { class: 'ask-in' }, [
+                h('p', { id: 'ask-text', text }),
+                h('div', { class: 'ask-row' }, [no, go]),
+            ]),
+        ]);
+        const asked = Date.now();
+        box.addEventListener('click', (e) => {
+            // The box can open right under the pointer, and the second half of a
+            // double click on whatever asked is not an answer.
+            if (Date.now() - asked < 400) return;
+            if (e.target === go) box.close('yes');
+            // The dialog element itself is only hit beside the box.
+            else if (e.target === no || e.target === box) box.close();
+        });
+        box.addEventListener('close', () => {
+            box.remove();
+            resolve(box.returnValue === 'yes');
+        });
+        document.body.append(box);
+        box.showModal();
+    });
 }
 
 // `name` stays positional and a photo is opt-in through `src`, so no call site
@@ -229,6 +269,15 @@ export function avatarEl(name, { online = null, size = '', group = false, src = 
 }
 
 /* ---------------- names ---------------- */
+
+// A username with its @, kept together: in a Farsi line the @ would otherwise end
+// up behind the name.
+export const handle = (username) => h('bdi', { text: '@' + username });
+
+// People's words inside a line of ours, for places outside the page (a
+// notification) that know no boxes: they keep their own direction and leave ours
+// alone.
+export const isolate = (text) => '\u2068' + text + '\u2069';
 
 // S.me and S.users.get(S.me.id) are separate objects, so self must be resolved
 // explicitly or a lookup returns a stale copy of your own record.

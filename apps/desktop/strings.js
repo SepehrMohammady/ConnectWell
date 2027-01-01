@@ -2,6 +2,11 @@
 // The few words the Windows shell says itself — tray menu, toasts, the setup and
 // offline pages. Everything inside the window is the web app, in its own
 // language setting; this follows the language of Windows.
+//
+// Windows lays out a notification or a tooltip by the first letter it meets, so a
+// Farsi text that begins with a Latin name has the right-to-left mark (\u200f) in
+// front. A second one stands before a number behind the name, which would
+// otherwise be drawn beside the name instead of before its noun.
 
 const STRINGS = {
     en: {
@@ -12,6 +17,8 @@ const STRINGS = {
         trayHint: '{name} keeps running in the tray, so calls and messages still reach you. Quit it from the tray icon.',
         unread_one: '{n} unread message',
         unread_other: '{n} unread messages',
+        trayUnread_one: '{name}: {n} unread message',
+        trayUnread_other: '{name}: {n} unread messages',
         cut: 'Cut',
         copy: 'Copy',
         paste: 'Paste',
@@ -34,9 +41,11 @@ const STRINGS = {
         startup: 'اجرا همراه با ویندوز',
         changeServer: 'تغییر سرور…',
         quit: 'خروج',
-        trayHint: '{name} در ناحیهٔ اعلان ویندوز باز می‌ماند تا تماس‌ها و پیام‌ها به شما برسند. برای خروج از آیکون آن استفاده کنید.',
+        trayHint: '\u200f{name} در ناحیهٔ اعلان ویندوز باز می‌ماند تا تماس‌ها و پیام‌ها به شما برسند. برای خروج از آیکون آن استفاده کنید.',
         unread_one: '{n} پیام خوانده‌نشده',
         unread_other: '{n} پیام خوانده‌نشده',
+        trayUnread_one: '\u200f{name}: \u200f{n} پیام خوانده‌نشده',
+        trayUnread_other: '\u200f{name}: \u200f{n} پیام خوانده‌نشده',
         cut: 'برش',
         copy: 'کپی',
         paste: 'چسباندن',
@@ -60,8 +69,13 @@ function pick(locale) {
     return /^(fa|prs)\b/i.test(String(locale || '')) ? 'fa' : 'en';
 }
 
-// tr(lang, key, vars), with the web app's conventions: {slots}, and a numeric
-// `n` choosing between _one and _other.
+const NUMBERS = {
+    en: new Intl.NumberFormat('en', { useGrouping: false }),
+    fa: new Intl.NumberFormat('fa-IR', { useGrouping: false }),
+};
+
+// tr(lang, key, vars), with the web app's conventions: {slots}, a numeric `n`
+// choosing between _one and _other, and numbers in the language's digits.
 function tr(lang, key, vars = {}) {
     const dict = STRINGS[lang] || STRINGS.en;
     let k = key;
@@ -70,7 +84,11 @@ function tr(lang, key, vars = {}) {
         if (dict[plural] || STRINGS.en[plural]) k = plural;
     }
     const raw = dict[k] || STRINGS.en[k] || key;
-    return raw.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m));
+    return raw.replace(/\{(\w+)\}/g, (m, name) => {
+        if (!(name in vars)) return m;
+        const v = vars[name];
+        return typeof v === 'number' ? (NUMBERS[lang] || NUMBERS.en).format(v) : String(v);
+    });
 }
 
 module.exports = { STRINGS, pick, tr };

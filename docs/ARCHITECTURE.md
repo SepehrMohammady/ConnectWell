@@ -42,7 +42,7 @@ docs/              this documentation
 
 | Module | Responsibility |
 | --- | --- |
-| `core.js` | Shared state, DOM helpers, formatting, event bus, sounds. Imports nothing from the app. |
+| `core.js` | Shared state, DOM helpers, formatting, event bus, sounds, and `ask()`, the window for a yes or no. Imports nothing from the app. |
 | `api.js` | `fetch` wrapper and the XHR upload with progress. |
 | `chat.js` | The conversation: rendering, composing, replies, reactions, files, filters. |
 | `calls.js` | WebRTC mesh, perfect negotiation, bitrate caps, call overlay. |
@@ -50,7 +50,7 @@ docs/              this documentation
 | `notify.js` | Notifications on this device: permission, push registration, who shows what, activity reporting, acting on a tapped notification, the Windows app's bridge. |
 | `eco.js` | Efficiency mode: the switch, and image downscaling. |
 | `install.js` | The install button: the Windows or Android app where the server offers one, the web app anywhere else. |
-| `i18n.js` | `t()` lookup, plurals, slot interpolation. |
+| `i18n.js` | `t()` lookup, plurals, slot interpolation, numbers in the language's digits. |
 | `theme.js`, `lang.js` | Resolve theme and language *before first paint*; both are blocking scripts in `<head>` for that reason. |
 
 ## HTTP API
@@ -194,11 +194,12 @@ npm test
 ```
 
 Checks that every referenced translation key resolves, that no key is unused,
-that the Farsi dictionary matches English key-for-key and slot-for-slot, that no
-`t()` is called at module scope, that both apps start in the page's colours and
-Android's start picture has the size of the page's, that Web Push encryption
-reproduces RFC 8291's worked example byte for byte and its VAPID tokens verify,
-and that every frontend module executes under a DOM shim in both languages.
+that the Farsi dictionary matches English key-for-key and slot-for-slot, that a
+text which begins with somebody's name keeps its direction, that no `t()` is
+called at module scope, that both apps start in the page's colours and Android's
+start picture has the size of the page's, that Web Push encryption reproduces
+RFC 8291's worked example byte for byte and its VAPID tokens verify, and that
+every frontend module executes under a DOM shim in both languages.
 
 ## Versioning
 

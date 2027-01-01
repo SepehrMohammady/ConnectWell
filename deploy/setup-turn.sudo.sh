@@ -123,7 +123,7 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: a
     ufw allow 3478/tcp
     ufw allow ${MIN_PORT}:${MAX_PORT}/udp
 else
-    echo "    ufw not active — open 3478/udp, 3478/tcp and ${MIN_PORT}:${MAX_PORT}/udp by whatever means you use."
+    echo "    ufw not active. Open 3478/udp, 3478/tcp and ${MIN_PORT}:${MAX_PORT}/udp by whatever means you use."
 fi
 
 echo "==> starting coturn"
@@ -133,8 +133,8 @@ sleep 1
 
 echo ""
 echo "==> result"
-systemctl is-active coturn >/dev/null 2>&1 && echo "coturn: active" || { echo "coturn FAILED to start — check: journalctl -u coturn -n 40"; exit 1; }
-echo "listening on 3478:"; ss -lun 2>/dev/null | grep ":3478" || echo "  (nothing on 3478/udp — check the log)"
+systemctl is-active coturn >/dev/null 2>&1 && echo "coturn: active" || { echo "coturn FAILED to start. Check: journalctl -u coturn -n 40"; exit 1; }
+echo "listening on 3478:"; ss -lun 2>/dev/null | grep ":3478" || echo "  (nothing on 3478/udp, check the log)"
 echo ""
 echo "Done. Many hosting providers put a second firewall in front of the machine,"
 echo "configured in their control panel rather than on the box. If yours does,"

@@ -5,7 +5,7 @@
 // hand where there is not (iPhone and iPad, Safari on a Mac).
 
 import { $, h, fmtSize, svgIcon } from './core.js';
-import { t } from './i18n.js';
+import { t, digits } from './i18n.js';
 import { registerWorker, isDesktopApp } from './notify.js';
 
 // iOS's share mark (a box with an arrow out of it) and "add to home screen".
@@ -114,7 +114,7 @@ function appModal(modal, kind) {
     modal.append(h('div', { class: 'install-row' }, [
         h('a', { class: 'btn', href: 'api/apps/' + kind, download: '', text: t('app.install.download') }),
         app.version
-            ? h('span', { class: 'muted', text: t('app.install.meta', { version: app.version, size: fmtSize(app.size) }) })
+            ? h('span', { class: 'muted', text: t('app.install.meta', { version: digits(app.version), size: fmtSize(app.size) }) })
             : null,
     ]));
     // What the system will say next, so a warning does not read as a fault.

@@ -18,7 +18,7 @@
     var LANG_TAG = { en: 'en', fa: 'fa-IR' };
     // Intl gets the calendar stated explicitly. fa-IR already defaults to the
     // Iranian calendar in current engines, and its default numbering system
-    // gives Persian digits (۱۲۳); naming the calendar removes any doubt.
+    // gives Farsi digits (۱۲۳); naming the calendar removes any doubt.
     var INTL_TAG = { en: 'en', fa: 'fa-IR-u-ca-persian' };
 
     function saved() {
@@ -30,7 +30,7 @@
             ? navigator.languages : [navigator.language];
         for (var i = 0; i < tags.length; i++) {
             var tag = String(tags[i] || '').toLowerCase();
-            // fa-IR, fa-AF and Dari all mean Persian.
+            // fa-IR, fa-AF and Dari all mean Farsi.
             if (tag === 'fa' || tag.indexOf('fa-') === 0 || tag === 'prs' || tag.indexOf('prs-') === 0) {
                 if (SUPPORTED.fa) return 'fa';
             }

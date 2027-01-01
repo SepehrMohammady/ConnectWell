@@ -60,7 +60,11 @@ These aren't matters of taste. Breaking one breaks the app.
   fails if a key is missing from either file, if the slots don't match, or if a key is unused.
   Never call `t()` at module scope: the language isn't known yet at that point.
 - **Right to left is real.** Use CSS logical properties (`inset-inline-start`,
-  `margin-inline`) rather than `left` and `right`, and check both languages.
+  `margin-inline`) rather than `left` and `right`, and check both languages. What people
+  typed, such as a name, runs its own way: give its box `dir="auto"` or put it in a `<bdi>`. A
+  notification has no boxes and runs the way of its first letter, so a text that begins with a
+  name starts with a direction mark (`public/js/i18n/fa.js` says which). Ask with `ask()` from
+  `core.js`: the browser's own `confirm()` turns such sentences around.
 - **Database changes go through the guarded `addColumn()` helper** in `lib/db.js`, placed after
   the `db.exec()` schema block and before any `db.prepare()`, because prepared statements look up
   column names straight away. A new table can use `CREATE TABLE IF NOT EXISTS`. Assume every
